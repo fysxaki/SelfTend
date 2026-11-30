@@ -16,8 +16,11 @@ export default function Login() {
       await login(code.trim())
       localStorage.setItem('selftend_code', code.trim())
       navigate('/', { replace: true })
-    } catch {
-      message.error('访问码错误')
+    } catch (e) {
+      // 503 = 服务器没配 ACCESS_CODE，提示要比「访问码错误」具体，否则会以为是自己输错了
+      const resp = (e as { response?: { status?: number; data?: { error?: string } } }).response
+      if (resp?.status === 503 && resp.data?.error) message.error({ content: resp.data.error, duration: 8 })
+      else message.error('访问码错误')
     } finally {
       setLoading(false)
     }
