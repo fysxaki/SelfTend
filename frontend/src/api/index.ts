@@ -15,11 +15,13 @@ http.interceptors.request.use((config) => {
   return config
 })
 
-// 响应拦截：401 跳转登录
+// 响应拦截：401（访问码错）或 503 未配置 ACCESS_CODE 都跳转登录，登录页会显示具体原因
 http.interceptors.response.use(
   (res) => res.data,
   (err) => {
-    if (err.response?.status === 401) {
+    const status = err.response?.status
+    const accessCodeMissing = status === 503 && String(err.response?.data?.error ?? '').includes('ACCESS_CODE')
+    if ((status === 401 || accessCodeMissing) && window.location.pathname !== '/login') {
       localStorage.removeItem('selftend_code')
       window.location.href = '/login'
     }

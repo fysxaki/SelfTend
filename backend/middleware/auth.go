@@ -1,23 +1,49 @@
 package middleware
 
 import (
+	"log"
 	"net/http"
 	"os"
 
 	"github.com/gin-gonic/gin"
 )
 
+// accessCodeMissingMsg 线上没配访问码时返回给前端的提示
+const accessCodeMissingMsg = "服务器未设置 ACCESS_CODE，已拦截所有请求。请在 /opt/selftend/backend/.env 中添加 ACCESS_CODE=你的访问码，然后重启后端（systemctl restart selftend）"
+
+// resolveAccessCode 读取 ACCESS_CODE。返回值：
+//   - code 非空：正常校验
+//   - code 为空且 devSkip=true：本地开发（非 release 模式）跳过校验
+//   - code 为空且 devSkip=false：线上（GIN_MODE=release）没配访问码，必须拦截，
+//     否则线上会以「开发模式」运行，任何人不输访问码都能读写数据
+func resolveAccessCode() (code string, devSkip bool) {
+	code = os.Getenv("ACCESS_CODE")
+	if code == "" && gin.Mode() != gin.ReleaseMode {
+		return "", true
+	}
+	return code, false
+}
+
+// rejectMissingAccessCode 线上未配置访问码：503 + 提示，并中断请求
+func rejectMissingAccessCode(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": accessCodeMissingMsg})
+	c.Abort()
+}
+
 // AccessCode 读取环境变量 ACCESS_CODE，校验请求头 X-Access-Code
 func AccessCode() gin.HandlerFunc {
-	code := os.Getenv("ACCESS_CODE")
-	if code == "" {
-		code = "dev-no-auth" // 本地开发未设置环境变量时跳过校验
+	code, devSkip := resolveAccessCode()
+	if code == "" && !devSkip {
+		log.Println("⚠️  " + accessCodeMissingMsg)
 	}
 
 	return func(c *gin.Context) {
-		// 本地开发模式直接放行
-		if code == "dev-no-auth" {
+		if devSkip {
 			c.Next()
+			return
+		}
+		if code == "" {
+			rejectMissingAccessCode(c)
 			return
 		}
 
@@ -55,9 +81,13 @@ func ImportSecret() gin.HandlerFunc {
 // CheckCode 用于前端验证访问码是否正确
 func CheckCode() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		code := os.Getenv("ACCESS_CODE")
-		if code == "" {
+		code, devSkip := resolveAccessCode()
+		if devSkip {
 			c.JSON(http.StatusOK, gin.H{"ok": true})
+			return
+		}
+		if code == "" {
+			rejectMissingAccessCode(c)
 			return
 		}
 
