@@ -5,12 +5,12 @@ import {
   HeartOutlined,
   PlusOutlined,
 } from '@ant-design/icons'
-import { Button, Form, Input, InputNumber, Modal, Progress, Space, Spin, message } from 'antd'
+import { Button, Form, Input, InputNumber, Modal, Progress, Select, Space, Spin, message } from 'antd'
 import { useEffect, useState } from 'react'
-import { contributeWish, createWish, deleteWish, getWishes, updateWish } from '@/api'
+import { contributeWish, createWish, deleteWish, getPrizes, getWishes, updateWish } from '@/api'
 import { FloatingDecorations } from '@/components/Decorations'
 import { useAppStore } from '@/stores/useAppStore'
-import type { Wish } from '@/types'
+import type { Prize, Wish } from '@/types'
 import { formatExp } from '@/utils/task'
 
 export default function WishPage() {
@@ -26,12 +26,15 @@ export default function WishPage() {
   const [fillWish, setFillWish] = useState<Wish | null>(null)
   const [fillAmount, setFillAmount] = useState<number>(0)
   const [filling, setFilling] = useState(false)
+  const [prizes, setPrizes] = useState<Prize[]>([])
+  const prizeName = (id?: number | null) => (id ? prizes.find((p) => p.id === id)?.name : undefined)
 
   const load = async () => {
     setLoading(true)
     try {
-      const resp = await getWishes()
+      const [resp, prizeList] = await Promise.all([getWishes(), getPrizes().catch(() => [] as Prize[])])
       setWishes(resp.wishes || [])
+      setPrizes(prizeList)
       setPriceCap(resp.price_cap_yuan)
       setMaxConcurrent(resp.max_concurrent)
     } finally {
@@ -53,7 +56,7 @@ export default function WishPage() {
 
   const openEdit = (wish: Wish) => {
     setEditingWish(wish)
-    form.setFieldsValue({ title: wish.title, reason: wish.reason, price_yuan: wish.price_yuan })
+    form.setFieldsValue({ title: wish.title, reason: wish.reason, price_yuan: wish.price_yuan, prize_id: wish.prize_id ?? undefined })
     setModalOpen(true)
   }
 
@@ -61,7 +64,8 @@ export default function WishPage() {
     try {
       const values = await form.validateFields()
       setSubmitting(true)
-      const data = { title: values.title, reason: values.reason, price_yuan: values.price_yuan }
+      // prize_id 传 0 表示不关联（编辑时清空选择即解除关联）
+      const data = { title: values.title, reason: values.reason, price_yuan: values.price_yuan, prize_id: values.prize_id ?? 0 }
       if (editingWish) {
         const updated = await updateWish(editingWish.id, data)
         message.success(updated.status === 'done' ? '🎉 改价后已经挣够了，心愿还清！' : '已更新心愿')
@@ -148,7 +152,7 @@ export default function WishPage() {
         <>
           {/* 进行中的心愿 */}
           {active.map((w) => (
-            <ActiveWishCard key={w.id} wish={w} onDelete={handleDelete} onFill={openFill} onEdit={openEdit} />
+            <ActiveWishCard key={w.id} wish={w} prizeName={prizeName(w.prize_id)} onDelete={handleDelete} onFill={openFill} onEdit={openEdit} />
           ))}
 
           {/* 启用入口 / 已满提示 */}
@@ -193,6 +197,9 @@ export default function WishPage() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 500, color: '#1e1826' }}>{w.title}</div>
                       {w.reason && <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{w.reason}</div>}
+                      {prizeName(w.prize_id) && (
+                        <div style={{ fontSize: 12, color: '#4a8a83', marginTop: 2 }}>🎁 商店奖品「{prizeName(w.prize_id)}」已兑换</div>
+                      )}
                     </div>
                     <span style={{ fontSize: 12, color: '#4a8a83', fontWeight: 600, flexShrink: 0 }}>
                       已还清 {formatExp(w.target_exp)}
@@ -288,14 +295,30 @@ export default function WishPage() {
               placeholder="498"
             />
           </Form.Item>
+          <Form.Item
+            name="prize_id"
+            label="对应奖励商店里的奖品（可选）"
+            extra="关联后，挣回期间商店里这个奖品不能再用积分兑换；心愿还清时自动标记为已兑换，不扣积分。"
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="不关联"
+              options={prizes
+                .filter((p) => !p.redeemed && (!p.active_wish_id || p.active_wish_id === editingWish?.id))
+                .map((p) => ({ value: p.id, label: `${p.name}（${formatExp(p.cost)} 分）` }))}
+            />
+          </Form.Item>
         </Form>
       </Modal>
     </div>
   )
 }
 
-function ActiveWishCard({ wish, onDelete, onFill, onEdit }: {
+function ActiveWishCard({ wish, prizeName, onDelete, onFill, onEdit }: {
   wish: Wish
+  prizeName?: string
   onDelete: (w: Wish) => void
   onFill: (w: Wish) => void
   onEdit: (w: Wish) => void
@@ -324,6 +347,9 @@ function ActiveWishCard({ wish, onDelete, onFill, onEdit }: {
             <div style={{ fontSize: 13, color: '#6b7280', marginTop: 4, fontStyle: 'italic' }}>
               「{wish.reason}」
             </div>
+          )}
+          {prizeName && (
+            <div style={{ fontSize: 12, color: '#4a8a83', marginTop: 4 }}>🎁 对应商店奖品「{prizeName}」，还清后自动兑换</div>
           )}
         </div>
         <div style={{ display: 'flex', flexShrink: 0 }}>

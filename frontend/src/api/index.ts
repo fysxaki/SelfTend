@@ -128,9 +128,9 @@ export const deleteWorry = (id: number) => http.delete(`/worries/${id}`)
 // 心愿（特殊礼物）
 export type WishListResp = { wishes: Wish[]; price_cap_yuan: number; max_concurrent: number }
 export const getWishes = () => http.get<WishListResp, WishListResp>('/wishes')
-export const createWish = (data: { title: string; reason?: string; price_yuan: number; target_exp?: number }) =>
+export const createWish = (data: { title: string; reason?: string; price_yuan: number; target_exp?: number; prize_id?: number | null }) =>
   http.post<Wish, Wish>('/wishes', data)
-export const updateWish = (id: number, data: { title: string; reason?: string; price_yuan: number }) =>
+export const updateWish = (id: number, data: { title: string; reason?: string; price_yuan: number; prize_id?: number | null }) =>
   http.put<Wish, Wish>(`/wishes/${id}`, data)
 export const deleteWish = (id: number) => http.delete(`/wishes/${id}`)
 export type ContributeWishResp = { wish: Wish; applied: number; spendable_exp: number }
