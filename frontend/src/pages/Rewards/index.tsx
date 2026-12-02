@@ -222,7 +222,9 @@ export default function Rewards() {
               </h2>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
                 {items.map((prize) => {
-                  const canAfford = spendable >= prize.cost
+                  // 被挣回中的心愿关联：东西已经用真钱买下，还清心愿时自动标记已兑换，这里不能再用积分兑换
+                  const wishLinked = !prize.redeemed && !!prize.active_wish_id
+                  const canAfford = spendable >= prize.cost && !wishLinked
                   const progress = Math.min((spendable / prize.cost) * 100, 100)
 
                   return (
@@ -275,8 +277,14 @@ export default function Rewards() {
                         {prize.description}
                       </div>
 
+                      {wishLinked && (
+                        <div style={{ fontSize: 12, color: '#4a8a83', background: '#f7faf8', borderRadius: 8, padding: '8px 10px', marginBottom: 14 }}>
+                          💝 已经通过心愿买下，心愿还清后自动标记为已兑换，不用再花积分
+                        </div>
+                      )}
+
                       {/* 进度条 */}
-                      {!prize.redeemed && (
+                      {!prize.redeemed && !wishLinked && (
                         <div style={{ marginBottom: 14 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#9ca3af', marginBottom: 5 }}>
                             <span>{formatExp(spendable)} / {formatExp(prize.cost)} 积分</span>
@@ -299,7 +307,12 @@ export default function Rewards() {
                         <span style={{ fontSize: 18, fontWeight: 700, color: prize.redeemed ? '#16a34a' : canAfford ? '#4a8a83' : '#6ba39d' }}>
                           {prize.redeemed ? '✓ 已兑换' : `${formatExp(prize.cost)} 积分`}
                         </span>
-                        {!prize.redeemed && (
+                        {wishLinked && (
+                          <span style={{ fontSize: 12, color: '#4a8a83', border: '1px solid #9bc9c3', borderRadius: 20, padding: '2px 10px' }}>
+                            💝 心愿挣回中
+                          </span>
+                        )}
+                        {!prize.redeemed && !wishLinked && (
                           <Button
                             type={canAfford ? 'primary' : 'default'}
                             size="small"
@@ -379,7 +392,8 @@ export default function Rewards() {
               dataIndex: 'cost',
               key: 'cost',
               align: 'right',
-              render: (cost: number) => `${formatExp(cost)} 分`,
+              render: (cost: number, r: RedemptionLog) =>
+                r.source === 'wish' ? <span style={{ color: '#4a8a83' }}>💝 心愿挣回</span> : `${formatExp(cost)} 分`,
             },
             {
               title: '兑换时间',

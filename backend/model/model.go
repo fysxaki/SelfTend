@@ -53,6 +53,8 @@ type Prize struct {
 	Cost        float64    `json:"cost"`
 	Redeemed    bool       `json:"redeemed"`
 	RedeemedAt  *time.Time `json:"redeemed_at"`
+	// ActiveWishID 关联到「挣回中」心愿时的心愿 ID（不落库，GetPrizes 时填充）；非空时商店里不能再用积分兑换
+	ActiveWishID *uint `json:"active_wish_id" gorm:"-"`
 }
 
 // RedemptionLog 兑换流水（快照）。
@@ -63,8 +65,9 @@ type RedemptionLog struct {
 	PrizeID       uint      `json:"prize_id"`       // 仅作参考，奖品可能已被删
 	PrizeName     string    `json:"prize_name"`     // 兑换时的奖品名快照
 	PrizeCategory string    `json:"prize_category"` // 兑换时的分类快照
-	Cost          float64   `json:"cost"`           // 兑换时花费的积分快照
+	Cost          float64   `json:"cost"`           // 兑换时花费的积分快照（心愿来源为 0，积分已在挣回心愿时付过）
 	RedeemedAt    time.Time `json:"redeemed_at"`    // 兑换时间
+	Source        string    `json:"source"`         // 空 = 商店积分兑换；wish = 心愿还清自动兑换
 }
 
 // SleepLog 睡眠记录
@@ -153,6 +156,7 @@ type Wish struct {
 	Status      string     `json:"status"`       // active（挣回中）/ done（已还清）
 	PurchasedAt time.Time  `json:"purchased_at"` // 买下的时间
 	DoneAt      *time.Time `json:"done_at"`      // 还清时间
+	PrizeID     *uint      `json:"prize_id"`     // 可选：对应奖励商店里的奖品，心愿还清时自动标记为已兑换
 	CreatedAt   time.Time  `json:"created_at"`
 }
 

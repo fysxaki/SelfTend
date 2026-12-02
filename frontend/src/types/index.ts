@@ -62,6 +62,7 @@ export interface Prize {
   cost: number
   redeemed: boolean
   redeemed_at: string | null
+  active_wish_id?: number | null  // 被挣回中的心愿关联时非空：不能再用积分兑换
 }
 
 // AI Agent 写操作待确认方案（后端只提议，前端确认后调现有接口执行）
@@ -78,6 +79,7 @@ export interface RedemptionLog {
   prize_category: PrizeCategory
   cost: number
   redeemed_at: string
+  source?: string  // 'wish' = 心愿还清自动兑换（不扣积分）
 }
 
 export interface SleepLog {
@@ -154,5 +156,6 @@ export interface Wish {
   status: 'active' | 'done'
   purchased_at: string
   done_at: string | null
+  prize_id?: number | null  // 对应奖励商店里的奖品，还清时自动标记已兑换
   created_at: string
 }

@@ -16,6 +16,17 @@ func GetPrizes(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var prizes []model.Prize
 		db.Order("cost asc").Find(&prizes)
+		// 标出被「挣回中」心愿关联的奖品，前端据此显示「心愿挣回中」并禁止积分兑换
+		var active []model.Wish
+		db.Where("status = ? AND prize_id IS NOT NULL", "active").Find(&active)
+		for i := range prizes {
+			for _, w := range active {
+				if *w.PrizeID == prizes[i].ID {
+					id := w.ID
+					prizes[i].ActiveWishID = &id
+				}
+			}
+		}
 		c.JSON(http.StatusOK, prizes)
 	}
 }
@@ -73,6 +84,12 @@ func RedeemPrize(db *gorm.DB) gin.HandlerFunc {
 			if prize.Redeemed {
 				return fmt.Errorf("already redeemed")
 			}
+			// 关联了挣回中心愿的奖品已经用真钱买下，还清心愿时会自动标记兑换，不能再用积分兑换一次
+			var linked int64
+			tx.Model(&model.Wish{}).Where("status = ? AND prize_id = ?", "active", prize.ID).Count(&linked)
+			if linked > 0 {
+				return fmt.Errorf("linked to active wish")
+			}
 
 			if err := tx.First(&stats).Error; err != nil {
 				return err
@@ -110,7 +127,7 @@ func RedeemPrize(db *gorm.DB) gin.HandlerFunc {
 			switch msg {
 			case "prize not found":
 				c.JSON(http.StatusNotFound, gin.H{"error": msg})
-			case "already redeemed", "insufficient points":
+			case "already redeemed", "insufficient points", "linked to active wish":
 				c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			default:
 				c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
