@@ -2,12 +2,13 @@ import {
   CheckCircleFilled,
   DeleteOutlined,
   EditOutlined,
+  GiftOutlined,
   HeartOutlined,
   PlusOutlined,
 } from '@ant-design/icons'
 import { Button, Form, Input, InputNumber, Modal, Progress, Select, Space, Spin, message } from 'antd'
 import { useEffect, useState } from 'react'
-import { contributeWish, createWish, deleteWish, getPrizes, getWishes, updateWish } from '@/api'
+import { contributeWish, createWish, deleteWish, getPrizes, getWishes, linkWishPrize, updateWish } from '@/api'
 import { FloatingDecorations } from '@/components/Decorations'
 import { useAppStore } from '@/stores/useAppStore'
 import type { Prize, Wish } from '@/types'
@@ -27,6 +28,9 @@ export default function WishPage() {
   const [fillAmount, setFillAmount] = useState<number>(0)
   const [filling, setFilling] = useState(false)
   const [prizes, setPrizes] = useState<Prize[]>([])
+  const [linkWish, setLinkWish] = useState<Wish | null>(null)
+  const [linkPrizeId, setLinkPrizeId] = useState<number>()
+  const [linking, setLinking] = useState(false)
   const prizeName = (id?: number | null) => (id ? prizes.find((p) => p.id === id)?.name : undefined)
 
   const load = async () => {
@@ -52,6 +56,26 @@ export default function WishPage() {
     setEditingWish(null)
     form.resetFields()
     setModalOpen(true)
+  }
+
+  const openLink = (wish: Wish) => {
+    setLinkWish(wish)
+    setLinkPrizeId(undefined)
+  }
+
+  const handleLink = async () => {
+    if (!linkWish || !linkPrizeId) return
+    setLinking(true)
+    try {
+      await linkWishPrize(linkWish.id, linkPrizeId)
+      message.success(`🎁 已关联，商店里的「${prizeName(linkPrizeId)}」标记为已兑换`)
+      setLinkWish(null)
+      load()
+    } catch (e) {
+      message.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || '关联失败')
+    } finally {
+      setLinking(false)
+    }
   }
 
   const openEdit = (wish: Wish) => {
@@ -204,6 +228,9 @@ export default function WishPage() {
                     <span style={{ fontSize: 12, color: '#4a8a83', fontWeight: 600, flexShrink: 0 }}>
                       已还清 {formatExp(w.target_exp)}
                     </span>
+                    {!w.prize_id && (
+                      <Button size="small" type="text" icon={<GiftOutlined />} title="关联商店奖品" onClick={() => openLink(w)} style={{ color: '#4a8a83' }} />
+                    )}
                     <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => handleDelete(w)} />
                   </div>
                 ))}
@@ -256,6 +283,33 @@ export default function WishPage() {
       </Modal>
 
       {/* 启用心愿弹窗 */}
+      <Modal
+        title={linkWish ? `「${linkWish.title}」关联商店奖品` : ''}
+        open={!!linkWish}
+        onCancel={() => setLinkWish(null)}
+        onOk={handleLink}
+        okText="关联并标记已兑换"
+        cancelText="取消"
+        okButtonProps={{ disabled: !linkPrizeId }}
+        confirmLoading={linking}
+        destroyOnHidden
+      >
+        <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 12 }}>
+          这个心愿已经还清，关联后商店里的奖品会立即标记为已兑换，不扣积分。关联后不能撤销。
+        </p>
+        <Select
+          style={{ width: '100%' }}
+          showSearch
+          optionFilterProp="label"
+          placeholder="选择商店里的奖品"
+          value={linkPrizeId}
+          onChange={setLinkPrizeId}
+          options={prizes
+            .filter((p) => !p.redeemed && !p.active_wish_id)
+            .map((p) => ({ value: p.id, label: `${p.name}（${formatExp(p.cost)} 分）` }))}
+        />
+      </Modal>
+
       <Modal
         title={editingWish ? '修改心愿' : '启用一个心愿'}
         open={modalOpen}
