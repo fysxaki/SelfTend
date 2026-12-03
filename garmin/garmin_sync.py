@@ -20,6 +20,7 @@ POST 到 SelfTend 的导入接口（走 X-Import-Secret，source=garmin）。
 import argparse
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -76,13 +77,37 @@ def load_client(tokenstore: str) -> Garmin:
         print(f"❌ 未找到 token 目录 {tokenstore!r}，请先运行：python garmin_login.py", file=sys.stderr)
         sys.exit(3)
     is_cn = env("GARMIN_IS_CN").lower() in ("1", "true", "yes")
-    garmin = Garmin(is_cn=is_cn)
-    try:
-        garmin.login(tokenstore)  # tokenstore 非空 → 从目录恢复 token（不触发密码登录）
-    except Exception as e:  # token 过期/损坏
-        print(f"❌ Garmin token 恢复失败（可能已过期）：{e}\n   请重新运行：python garmin_login.py", file=sys.stderr)
-        sys.exit(3)
-    return garmin
+    # 美国服务器连 garmin.cn 偶发读超时（11/29、11/30、12/03 都因此整次失败，要等下一个定时点），
+    # 所以网络类错误重试几次；其它异常才视为 token 过期/损坏。
+    for attempt in range(1, LOGIN_ATTEMPTS + 1):
+        garmin = Garmin(is_cn=is_cn)
+        try:
+            garmin.login(tokenstore)  # tokenstore 非空 → 从目录恢复 token（不触发密码登录）
+            return garmin
+        except Exception as e:
+            if is_network_error(e) and attempt < LOGIN_ATTEMPTS:
+                print(f"⚠️ 连接 Garmin 超时/失败（第 {attempt} 次），{LOGIN_RETRY_WAIT}s 后重试：{e}", file=sys.stderr)
+                time.sleep(LOGIN_RETRY_WAIT)
+                continue
+            if is_network_error(e):
+                print(f"❌ 连接 Garmin 失败（已重试 {LOGIN_ATTEMPTS} 次，网络问题，非 token 过期）：{e}", file=sys.stderr)
+            else:
+                print(f"❌ Garmin token 恢复失败（可能已过期）：{e}\n   请重新运行：python garmin_login.py", file=sys.stderr)
+            sys.exit(3)
+    raise AssertionError("unreachable")
+
+
+LOGIN_ATTEMPTS = 4
+LOGIN_RETRY_WAIT = 30
+
+
+def is_network_error(e: BaseException) -> bool:
+    """garminconnect 会把底层 requests 异常包一层，沿 __cause__/__context__ 链找。"""
+    while e is not None:
+        if isinstance(e, (requests.Timeout, requests.ConnectionError)):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 
 
 def fetch_sleep_dto(garmin: Garmin, cdate: str):
