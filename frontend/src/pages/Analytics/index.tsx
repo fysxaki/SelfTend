@@ -3,6 +3,7 @@ import { Card, Col, Empty, Radio, Row, Spin, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Bar,
   CartesianGrid,
   ComposedChart,
   Legend,
@@ -301,14 +302,13 @@ export default function AnalyticsPage() {
                 <Legend
                   wrapperStyle={{ fontSize: 12, color: '#9ca3af' }}
                 />
-                <Line
+                <Bar
                   yAxisId="sleep"
-                  type="monotone"
                   dataKey="睡眠时长"
-                  stroke={SLEEP_COLOR}
-                  strokeWidth={2}
-                  dot={{ fill: SLEEP_COLOR, r: 3 }}
-                  connectNulls
+                  fill={SLEEP_COLOR}
+                  fillOpacity={0.75}
+                  maxBarSize={18}
+                  radius={[4, 4, 0, 0]}
                 />
                 <Line
                   yAxisId="energy"
