@@ -40,13 +40,64 @@ func contributeActiveWish(db *gorm.DB, gain float64) float64 {
 	}
 	wish.EarnedExp += routed
 	if wish.EarnedExp >= wish.TargetExp {
-		wish.EarnedExp = wish.TargetExp
-		wish.Status = "done"
-		now := time.Now()
-		wish.DoneAt = &now
+		finishWish(db, &wish)
 	}
 	db.Save(&wish)
 	return routed
+}
+
+// finishWish 把心愿标记为已还清（调用方负责 Save 心愿本身）。
+// 关联了商店奖品的，同时把奖品标记为已兑换，并写一条来源为心愿的兑换流水：
+// 不扣积分、Cost 记 0——这些积分已经在挣回心愿时付过了，商店里再扣就是同一样东西付两次。
+func finishWish(tx *gorm.DB, wish *model.Wish) error {
+	now := time.Now()
+	wish.EarnedExp = wish.TargetExp
+	wish.Status = "done"
+	wish.DoneAt = &now
+	if wish.PrizeID == nil {
+		return nil
+	}
+	var prize model.Prize
+	if err := tx.First(&prize, *wish.PrizeID).Error; err != nil {
+		return nil // 奖品已被删除：心愿照常还清，不报错
+	}
+	if prize.Redeemed {
+		return nil
+	}
+	prize.Redeemed = true
+	prize.RedeemedAt = &now
+	if err := tx.Save(&prize).Error; err != nil {
+		return err
+	}
+	return tx.Create(&model.RedemptionLog{
+		PrizeID:       prize.ID,
+		PrizeName:     prize.Name,
+		PrizeCategory: prize.Category,
+		Cost:          0,
+		RedeemedAt:    now,
+		Source:        "wish",
+	}).Error
+}
+
+// validateWishPrize 校验心愿要关联的商店奖品：存在、未兑换、没被别的挣回中心愿占用。
+// prizeID 为 nil 或 0 表示不关联，返回 nil。
+func validateWishPrize(tx *gorm.DB, prizeID *uint, selfWishID uint) (*uint, error) {
+	if prizeID == nil || *prizeID == 0 {
+		return nil, nil
+	}
+	var prize model.Prize
+	if err := tx.First(&prize, *prizeID).Error; err != nil {
+		return nil, fmt.Errorf("关联的奖品不存在")
+	}
+	if prize.Redeemed {
+		return nil, fmt.Errorf("「%s」已经兑换过了，不能再关联", prize.Name)
+	}
+	var count int64
+	tx.Model(&model.Wish{}).Where("status = ? AND prize_id = ? AND id <> ?", "active", *prizeID, selfWishID).Count(&count)
+	if count > 0 {
+		return nil, fmt.Errorf("「%s」已关联到另一个挣回中的心愿", prize.Name)
+	}
+	return prizeID, nil
 }
 
 // deductExp 扣一笔分（惩罚 / 撤销奖励）：先扣可用积分，不够的部分从进行中的心愿进度扣，进度允许为负。
@@ -85,6 +136,7 @@ type CreateWishReq struct {
 	Reason    string  `json:"reason"`
 	PriceYuan float64 `json:"price_yuan"`
 	TargetExp float64 `json:"target_exp"` // 可选，不填默认 = price_yuan（1 分 = 1 元）
+	PrizeID   *uint   `json:"prize_id"`   // 可选，对应奖励商店里的奖品；null / 0 表示不关联
 }
 
 // CreateWish 登记一个心愿（B 模式：已用真钱买下，开始挣回）
@@ -122,6 +174,11 @@ func CreateWish(db *gorm.DB) gin.HandlerFunc {
 		if target <= 0 {
 			target = req.PriceYuan // 默认 1 分 = 1 元
 		}
+		prizeID, err := validateWishPrize(db, req.PrizeID, 0)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 
 		wish := model.Wish{
 			Title:       req.Title,
@@ -131,6 +188,7 @@ func CreateWish(db *gorm.DB) gin.HandlerFunc {
 			EarnedExp:   0,
 			Status:      "active",
 			PurchasedAt: time.Now(),
+			PrizeID:     prizeID,
 		}
 		db.Create(&wish)
 		c.JSON(http.StatusOK, wish)
@@ -170,15 +228,19 @@ func UpdateWish(db *gorm.DB) gin.HandlerFunc {
 			if wish.Status != "active" {
 				return fmt.Errorf("已还清的心愿不能修改")
 			}
+			prizeID, err := validateWishPrize(tx, req.PrizeID, wish.ID)
+			if err != nil {
+				return err
+			}
 			wish.Title = req.Title
 			wish.Reason = req.Reason
 			wish.PriceYuan = req.PriceYuan
 			wish.TargetExp = req.PriceYuan
+			wish.PrizeID = prizeID
 			if surplus := wish.EarnedExp - wish.TargetExp; surplus >= 0 {
-				wish.EarnedExp = wish.TargetExp
-				wish.Status = "done"
-				now := time.Now()
-				wish.DoneAt = &now
+				if err := finishWish(tx, &wish); err != nil {
+					return err
+				}
 				if surplus > 0 {
 					var stats model.UserStats
 					if err := tx.First(&stats).Error; err != nil {
@@ -262,10 +324,9 @@ func ContributeWish(db *gorm.DB) gin.HandlerFunc {
 			}
 			wish.EarnedExp += applied
 			if wish.EarnedExp >= wish.TargetExp {
-				wish.EarnedExp = wish.TargetExp
-				wish.Status = "done"
-				now := time.Now()
-				wish.DoneAt = &now
+				if err := finishWish(tx, &wish); err != nil {
+					return err
+				}
 			}
 			if err := tx.Save(&stats).Error; err != nil {
 				return err
