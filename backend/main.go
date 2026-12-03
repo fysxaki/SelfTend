@@ -132,6 +132,7 @@ func main() {
 		api.PUT("/wishes/:id", handler.UpdateWish(db))
 		api.DELETE("/wishes/:id", handler.DeleteWish(db))
 		api.POST("/wishes/:id/contribute", handler.ContributeWish(db))
+		api.POST("/wishes/:id/link-prize", handler.LinkWishPrize(db))
 
 		// 通用用户配置（key-value，如睡前倒计时锚点）
 		api.GET("/config/:key", handler.GetUserConfig(db))
