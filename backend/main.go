@@ -147,8 +147,9 @@ func main() {
 		api.DELETE("/lights-out/:night", handler.DeleteLightsOut(db))
 	}
 
-	log.Println("Server running on :8080")
-	r.Run(":8080")
+	// 只监听本机：外部流量一律经 Nginx（HTTPS）转发进来，不允许绕过 Nginx 直连 8080
+	log.Println("Server running on 127.0.0.1:8080")
+	r.Run("127.0.0.1:8080")
 }
 
 // initUserStats 确保 UserStats 记录存在（系统唯一记录，不是业务数据）
