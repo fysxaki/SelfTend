@@ -57,8 +57,14 @@ func finishWish(tx *gorm.DB, wish *model.Wish) error {
 	if wish.PrizeID == nil {
 		return nil
 	}
+	return redeemPrizeByWish(tx, *wish.PrizeID, now)
+}
+
+// redeemPrizeByWish 把商店奖品标记为已兑换（不扣积分，记一条 source=wish 的兑换记录）。
+// 奖品已删除或已兑换时什么都不做。
+func redeemPrizeByWish(tx *gorm.DB, prizeID uint, now time.Time) error {
 	var prize model.Prize
-	if err := tx.First(&prize, *wish.PrizeID).Error; err != nil {
+	if err := tx.First(&prize, prizeID).Error; err != nil {
 		return nil // 奖品已被删除：心愿照常还清，不报错
 	}
 	if prize.Redeemed {
@@ -352,5 +358,48 @@ func DeleteWish(db *gorm.DB) gin.HandlerFunc {
 		}
 		db.Delete(&wish)
 		c.JSON(http.StatusOK, gin.H{"ok": true})
+	}
+}
+
+type LinkWishPrizeReq struct {
+	PrizeID uint `json:"prize_id"`
+}
+
+// LinkWishPrize 给已还清、还没关联奖品的心愿补关联商店奖品，奖品立即标记为已兑换（不扣积分）。
+// 用于关联功能上线前就已还清的心愿；挣回中的心愿走 UpdateWish。
+func LinkWishPrize(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, _ := strconv.Atoi(c.Param("id"))
+		var req LinkWishPrizeReq
+		if err := c.ShouldBindJSON(&req); err != nil || req.PrizeID == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要关联的奖品"})
+			return
+		}
+		var wish model.Wish
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.First(&wish, id).Error; err != nil {
+				return fmt.Errorf("心愿不存在")
+			}
+			if wish.Status != "done" {
+				return fmt.Errorf("挣回中的心愿请在「修改」里关联奖品")
+			}
+			if wish.PrizeID != nil {
+				return fmt.Errorf("这个心愿已经关联过奖品了")
+			}
+			prizeID, err := validateWishPrize(tx, &req.PrizeID, wish.ID)
+			if err != nil {
+				return err
+			}
+			wish.PrizeID = prizeID
+			if err := redeemPrizeByWish(tx, *prizeID, time.Now()); err != nil {
+				return err
+			}
+			return tx.Save(&wish).Error
+		})
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, wish)
 	}
 }

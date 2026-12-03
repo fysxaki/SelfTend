@@ -133,6 +133,8 @@ export const createWish = (data: { title: string; reason?: string; price_yuan: n
 export const updateWish = (id: number, data: { title: string; reason?: string; price_yuan: number; prize_id?: number | null }) =>
   http.put<Wish, Wish>(`/wishes/${id}`, data)
 export const deleteWish = (id: number) => http.delete(`/wishes/${id}`)
+export const linkWishPrize = (id: number, prizeId: number) =>
+  http.post<Wish, Wish>(`/wishes/${id}/link-prize`, { prize_id: prizeId })
 export type ContributeWishResp = { wish: Wish; applied: number; spendable_exp: number }
 export const contributeWish = (id: number, amount: number) =>
   http.post<ContributeWishResp, ContributeWishResp>(`/wishes/${id}/contribute`, { amount })
