@@ -92,8 +92,8 @@ func CreateSleepLog(db *gorm.DB) gin.HandlerFunc {
 			log.PenaltyExp = applyLatePenalty(db)
 		}
 
-		// 时长奖惩：<6h 扣该日任务积分20%，6→8h 线性 0~+52，>=8h 封顶
-		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, date, req.SleepTime, wakeTime, duration), date)
+		// 时长奖惩：5~6h 扣 10、<5h 扣 20，6→8h 线性 0~+52，>=8h 封顶
+		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, date, req.SleepTime, wakeTime, duration))
 		if req.WakeTime != "" {
 			log.WakeBonusExp = applyWakeBonus(db, wakeTime)
 		}
@@ -173,7 +173,7 @@ func UpdateSleepLog(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// 重新计算时长奖惩和起床奖励
-		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, log.Date, sleepTime, wakeTime, duration), log.Date)
+		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, log.Date, sleepTime, wakeTime, duration))
 		log.WakeBonusExp = applyWakeBonus(db, wakeTime)
 
 		db.Save(&log)
@@ -284,7 +284,7 @@ func ImportSleepLog(db *gorm.DB) gin.HandlerFunc {
 			if existing.Penalized {
 				existing.PenaltyExp = applyLatePenalty(db)
 			}
-			existing.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, req.Date, req.SleepTime, wakeTime, duration), req.Date)
+			existing.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, req.Date, req.SleepTime, wakeTime, duration))
 			existing.WakeBonusExp = 0
 			if req.WakeTime != "" {
 				existing.WakeBonusExp = applyWakeBonus(db, wakeTime)
@@ -311,7 +311,7 @@ func ImportSleepLog(db *gorm.DB) gin.HandlerFunc {
 		if log.Penalized {
 			log.PenaltyExp = applyLatePenalty(db)
 		}
-		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, req.Date, req.SleepTime, wakeTime, duration), req.Date)
+		log.BonusExp = applyDurationBonus(db, duration, rewardableDuration(db, req.Date, req.SleepTime, wakeTime, duration))
 		if req.WakeTime != "" {
 			log.WakeBonusExp = applyWakeBonus(db, wakeTime)
 		}
@@ -433,30 +433,25 @@ func BackfillPenaltyExp(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// 睡眠不足固定扣分：5~6h 扣 shortSleepPenaltyExp，<5h 扣 veryShortSleepPenaltyExp。
+// 原先按「当天任务积分 20%」扣，但记录在早上同步时生成、当天还没做任务，几乎总是扣 0。
+const (
+	shortSleepPenaltyExp     = 10.0
+	veryShortSleepPenaltyExp = 20.0
+)
+
 // applyDurationBonus 根据睡眠时长发放奖励或惩罚，返回净变化量（正=加分，负=扣分）
 //
-// 规则（全程线性平滑，避免阶梯跳跃）：
-//   - 实际睡眠 <6h：扣该日任务积分 20%（按实际时长判断，补觉不会被罚）
+// 规则：
+//   - 实际睡眠 <6h：固定扣分（5~6h 扣 10，<5h 扣 20；按实际时长判断，补觉不会被罚）
 //   - 奖励按 rewardHours（只算到固定起床时间 + 宽限，见 rewardableDuration）：
 //     6-7h 线性 0 → 12，7-8h 线性 12 → 52，>=8h 封顶 52；不足 6h 不奖励
-func applyDurationBonus(db *gorm.DB, duration, rewardHours float64, date string) float64 {
-	// <6h 惩罚分支
+func applyDurationBonus(db *gorm.DB, duration, rewardHours float64) float64 {
+	if duration < 5 {
+		return -deductExp(db, veryShortSleepPenaltyExp)
+	}
 	if duration < 6 {
-		dayStart, err := time.ParseInLocation("2006-01-02", date, cst)
-		if err != nil {
-			return 0
-		}
-		dayEnd := dayStart.Add(24 * time.Hour)
-		type sumResult struct{ Total float64 }
-		var r sumResult
-		db.Model(&model.TaskLog{}).
-			Select("COALESCE(SUM(exp_awarded), 0) as total").
-			Where("datetime(completed_at) >= datetime(?) AND datetime(completed_at) < datetime(?)", dayStart.UTC(), dayEnd.UTC()).
-			Scan(&r)
-		if r.Total <= 0 {
-			return 0
-		}
-		return -deductExp(db, r.Total*0.2)
+		return -deductExp(db, shortSleepPenaltyExp)
 	}
 
 	// 奖励：分两段线性插值，8h 封顶
