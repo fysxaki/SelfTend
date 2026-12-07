@@ -19,8 +19,10 @@ export default function Login() {
     } catch (e) {
       // 503 = 服务器没配 ACCESS_CODE，提示要比「访问码错误」具体，否则会以为是自己输错了
       const resp = (e as { response?: { status?: number; data?: { error?: string } } }).response
+      // 只有 401 才是访问码错；后端没启动（vite 代理回 502/504）或断网时别误报成「访问码错误」
       if (resp?.status === 503 && resp.data?.error) message.error({ content: resp.data.error, duration: 8 })
-      else message.error('访问码错误')
+      else if (resp?.status === 401) message.error('访问码错误')
+      else message.error({ content: `连不上后端${resp?.status ? `（HTTP ${resp.status}）` : ''}，请确认后端已启动、网络正常`, duration: 6 })
     } finally {
       setLoading(false)
     }
