@@ -286,7 +286,7 @@ export default function AnalyticsPage() {
                 />
                 <YAxis
                   yAxisId="sleep"
-                  domain={[0, 12]}
+                  domain={[0, 10]}
                   tick={{ fontSize: 11, fill: SLEEP_COLOR }}
                   label={{ value: 'h', position: 'insideTopLeft', fill: SLEEP_COLOR, fontSize: 11 }}
                 />
