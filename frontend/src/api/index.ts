@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { AnalyticsItem, ChatMessage, EnergyLog, LightsOutLog, Prize, RedemptionLog, ReviewLog, Season, SleepLog, Task, TaskLog, UserStats, Wish, WorryNote } from '@/types'
+import type { AnalyticsItem, ChatMessage, EnergyLog, LightsOutLog, Prize, RedemptionLog, ReviewLog, Season, SleepLog, StudyGoal, StudyLanguage, StudyOverview, StudyScore, StudySkill, StudyTask, Task, TaskLog, UserStats, Wish, WorryNote } from '@/types'
 
 export const http = axios.create({
   baseURL: '/api',
@@ -158,3 +158,29 @@ export const getLightsOut = (params: { start_date: string; end_date: string }) =
 export const setLightsOut = (night: string, time: string) =>
   http.put<LightsOutLog, LightsOutLog>('/lights-out', { night_date: night, time })
 export const deleteLightsOut = (night: string) => http.delete(`/lights-out/${night}`)
+
+// 学习（完成只加分不扣分；计划由每周定时任务写入）
+export type StudyTaskInput = {
+  language: StudyLanguage
+  skill: StudySkill
+  title: string
+  note?: string
+  source?: string
+  minutes: number
+  exp?: number
+}
+export type StudyCompleteResp = { task: StudyTask; exp: number }
+export const getStudyOverview = () => http.get<StudyOverview, StudyOverview>('/study/overview')
+export const updateStudyGoal = (id: number, data: Pick<StudyGoal, 'target' | 'deadline' | 'priority' | 'note'>) =>
+  http.put<StudyGoal, StudyGoal>(`/study/goals/${id}`, data)
+export const createStudyTask = (data: StudyTaskInput) => http.post<StudyTask, StudyTask>('/study/tasks', data)
+export const deleteStudyTask = (id: number) => http.delete(`/study/tasks/${id}`)
+export const completeStudyTask = (id: number) =>
+  http.post<StudyCompleteResp, StudyCompleteResp>(`/study/tasks/${id}/complete`)
+export const undoStudyTask = (id: number) => http.post(`/study/tasks/${id}/undo`)
+export const completeStudyFallback = (language: StudyLanguage) =>
+  http.post<StudyCompleteResp, StudyCompleteResp>('/study/fallback', { language })
+export const getStudyScores = () => http.get<StudyScore[], StudyScore[]>('/study/scores')
+export const createStudyScore = (data: Omit<StudyScore, 'id' | 'created_at'>) =>
+  http.post<StudyScore, StudyScore>('/study/scores', data)
+export const deleteStudyScore = (id: number) => http.delete(`/study/scores/${id}`)

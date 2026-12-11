@@ -170,3 +170,51 @@ type WorryNote struct {
 	ResolvedAt *time.Time `json:"resolved_at"`                  // 处理时间
 	CreatedAt  time.Time  `json:"created_at"`                   // 记下的时间
 }
+
+// StudyGoal 每门语言的学习目标（如法语 NCLC 7），给每周排计划的定时任务当输入。
+type StudyGoal struct {
+	ID        uint   `json:"id" gorm:"primaryKey"`
+	Language  string `json:"language" gorm:"uniqueIndex"` // fr / en / ja
+	Target    string `json:"target"`                      // 一句话目标，如「NCLC 7（加拿大 EE 法语类别）」
+	Deadline  string `json:"deadline"`                    // YYYY-MM-DD，可空
+	Priority  int    `json:"priority"`                    // 1 最高
+	Note      string `json:"note"`                        // 教材、节奏等补充说明
+	SortOrder int    `json:"sort_order"`
+}
+
+// StudyTask 学习任务。不绑日期、不攒欠账：任务按「一轮」(Batch) 排，哪天想做哪项都行，
+// 下一轮计划写入时，上一轮没做的计划任务直接被替换掉，不会堆成欠账。
+// 完成只加分不扣分（睡眠已经有扣分，学习再扣容易逆反）。
+type StudyTask struct {
+	ID         uint      `json:"id" gorm:"primaryKey"`
+	Batch      string    `json:"batch" gorm:"index"` // 轮次 ID，如 2026-12-en-baseline；保底任务为 fallback
+	BatchTitle string    `json:"batch_title"`        // 轮次标题，如「英语摸底 · 约 2 周」
+	Language   string    `json:"language"`           // fr / en / ja / any
+	Skill      string    `json:"skill"`              // listening / reading / writing / speaking / vocab / grammar / review / other
+	Title      string    `json:"title"`              // 一句话说清做什么
+	Note       string    `json:"note"`               // 可选提示
+	Source     string    `json:"source"`             // 教材出处，如「剑雅 19 Test 1」
+	Minutes    int       `json:"minutes"`
+	Exp        float64   `json:"exp"`
+	SortOrder  int       `json:"sort_order"`
+	Origin     string    `json:"origin"` // plan（定时任务写入）/ manual（手动添加）/ fallback（保底）
+	Done       bool      `json:"done"`
+	DoneDate   string    `json:"done_date" gorm:"index"` // YYYY-MM-DD (CST)，用于连续学习天数
+	ExpAwarded float64   `json:"exp_awarded"`            // 完成时实际发的分，撤销时按它退
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// StudyScore 模考 / 正式考试成绩，按时间画成绩曲线。分项为 0 表示没考这一项。
+type StudyScore struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	Date      string    `json:"date"`     // YYYY-MM-DD
+	Language  string    `json:"language"` // fr / en / ja
+	Exam      string    `json:"exam"`     // 如「剑雅 19 G 类 Test 1」「TCF Canada 模考」
+	Listening float64   `json:"listening"`
+	Reading   float64   `json:"reading"`
+	Writing   float64   `json:"writing"`
+	Speaking  float64   `json:"speaking"`
+	Overall   float64   `json:"overall"`
+	Note      string    `json:"note"` // 如「听力 30/40」原始题数
+	CreatedAt time.Time `json:"created_at"`
+}

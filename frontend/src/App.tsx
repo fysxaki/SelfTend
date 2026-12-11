@@ -6,6 +6,7 @@ import {
   GiftOutlined,
   HeartOutlined,
   MoonOutlined,
+  ReadOutlined,
   RobotOutlined,
   ScheduleOutlined,
   TrophyOutlined,
@@ -32,6 +33,7 @@ const ReviewPage   = lazy(() => import('@/pages/Review'))
 const AgentPage    = lazy(() => import('@/pages/Agent'))
 const WorryPage    = lazy(() => import('@/pages/Worry'))
 const WishPage     = lazy(() => import('@/pages/Wish'))
+const StudyPage    = lazy(() => import('@/pages/Study'))
 const Login        = lazy(() => import('@/pages/Login'))
 
 const { Sider, Content } = Layout
@@ -42,6 +44,7 @@ const NAV_ITEMS = [
   { key: '/rewards',   icon: <GiftOutlined />,      label: '奖励商店', path: '/rewards' },
   { key: '/wish',      icon: <HeartOutlined />,     label: '心愿',    path: '/wish' },
   { key: '/season',    icon: <TrophyOutlined />,    label: '当前赛季', path: '/season' },
+  { key: '/study',     icon: <ReadOutlined />,      label: '学习',    path: '/study' },
   { key: '/sleep',     icon: <MoonOutlined />,      label: '睡眠记录', path: '/sleep' },
   { key: '/worry',     icon: <CloudOutlined />,     label: '焦虑暂存', path: '/worry' },
   { key: '/analytics', icon: <BarChartOutlined />,  label: '数据分析', path: '/analytics' },
@@ -125,6 +128,7 @@ function AppLayout() {
               <Route path="/rewards"    element={<Rewards />} />
               <Route path="/wish"       element={<WishPage />} />
               <Route path="/season"     element={<SeasonPage />} />
+              <Route path="/study"      element={<StudyPage />} />
               <Route path="/sleep"      element={<SleepPage />} />
               <Route path="/worry"      element={<WorryPage />} />
               <Route path="/analytics"  element={<AnalyticsPage />} />

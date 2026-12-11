@@ -1,0 +1,16 @@
+{
+  "batch": "2026-12-en-baseline",
+  "batch_title": "英语摸底 · 约 2 周",
+  "tasks": [
+    { "language": "en", "skill": "listening", "minutes": 30, "source": "剑雅 19 Test 1", "title": "听力：剑雅 19 Test 1，对答案记下答对题数", "note": "听力 A 类、G 类共用；严格计时，中途不暂停" },
+    { "language": "en", "skill": "reading", "minutes": 60, "source": "剑雅 19 G 类阅读 Test A", "title": "阅读：剑雅 19 G 类阅读 Test A，记题数", "note": "用书后 G 类换算表，比学术类严格" },
+    { "language": "en", "skill": "writing", "minutes": 60, "source": "剑雅 19 G 类写作 Test A", "title": "写作：G 类写作 Test A，小作文书信 20 分钟 + 大作文 40 分钟", "note": "写完连同评分标准交给 AI 打分，看趋势别迷信绝对分" },
+    { "language": "en", "skill": "speaking", "minutes": 15, "source": "剑雅 19 Test 1 口语", "title": "口语：手机录音完整说一遍 Part 1–3", "note": "回听一遍，记下卡住的地方就够了" },
+    { "language": "en", "skill": "review", "minutes": 30, "title": "复盘：把这几天的错题过一遍，写一句「我最弱的是哪项」" },
+    { "language": "en", "skill": "listening", "minutes": 30, "source": "剑雅 19 Test 2", "title": "听力：剑雅 19 Test 2，记题数" },
+    { "language": "en", "skill": "reading", "minutes": 60, "source": "剑雅 19 G 类阅读 Test B", "title": "阅读：剑雅 19 G 类阅读 Test B，记题数" },
+    { "language": "en", "skill": "writing", "minutes": 60, "source": "剑雅 19 G 类写作 Test B", "title": "写作：G 类写作 Test B，再让 AI 打一次分" },
+    { "language": "en", "skill": "other", "minutes": 60, "source": "CELPIP 官网免费模拟题", "title": "试一套思培（CELPIP）免费模拟题的听力和阅读，比较哪个更顺手" },
+    { "language": "en", "skill": "review", "minutes": 15, "title": "汇总：两次平均分减 0.5，记进下方成绩曲线" }
+  ]
+}

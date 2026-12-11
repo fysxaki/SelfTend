@@ -39,10 +39,16 @@ func main() {
 		&model.Wish{},
 		&model.WindDownCheck{},
 		&model.LightsOutLog{},
+		&model.StudyGoal{},
+		&model.StudyTask{},
+		&model.StudyScore{},
 	)
 
 	// 仅初始化 UserStats（业务必须存在的系统记录）
 	initUserStats(db)
+
+	// 学习目标表为空时写入三门语言的默认目标（可在学习页改）
+	handler.SeedStudyGoals(db)
 
 	// 一次性迁移：把老的 timing='both' 任务自动转成 variants 配置
 	migrateTimingBothToVariants(db)
@@ -65,6 +71,9 @@ func main() {
 	r.POST("/api/energy-logs/import", middleware.ImportSecret(), handler.ImportEnergyLog(db))
 	// 供同步脚本查「最近哪几天缺记录」，用于自动补漏
 	r.GET("/api/sync-status", middleware.ImportSecret(), handler.SyncStatus(db))
+	// 学习计划：Mac 上的 Claude Code 每周定时任务先读进度，再写入下一轮任务
+	r.GET("/api/study/plan/context", middleware.ImportSecret(), handler.GetStudyPlanContext(db))
+	r.POST("/api/study/plan/import", middleware.ImportSecret(), handler.ImportStudyPlan(db))
 
 	// 受保护路由
 	api := r.Group("/api", middleware.AccessCode())
@@ -146,6 +155,19 @@ func main() {
 		api.GET("/lights-out", handler.GetLightsOut(db))
 		api.PUT("/lights-out", handler.SetLightsOut(db))
 		api.DELETE("/lights-out/:night", handler.DeleteLightsOut(db))
+
+		// 学习（雅思 / 法语 / 日语）：完成任务只加分不扣分
+		api.GET("/study/overview", handler.GetStudyOverview(db))
+		api.PUT("/study/goals/:id", handler.UpdateStudyGoal(db))
+		api.POST("/study/tasks", handler.CreateStudyTask(db))
+		api.PUT("/study/tasks/:id", handler.UpdateStudyTask(db))
+		api.DELETE("/study/tasks/:id", handler.DeleteStudyTask(db))
+		api.POST("/study/tasks/:id/complete", handler.CompleteStudyTask(db))
+		api.POST("/study/tasks/:id/undo", handler.UndoStudyTask(db))
+		api.POST("/study/fallback", handler.CompleteStudyFallback(db))
+		api.GET("/study/scores", handler.GetStudyScores(db))
+		api.POST("/study/scores", handler.CreateStudyScore(db))
+		api.DELETE("/study/scores/:id", handler.DeleteStudyScore(db))
 	}
 
 	// 只监听本机：外部流量一律经 Nginx（HTTPS）转发进来，不允许绕过 Nginx 直连 8080

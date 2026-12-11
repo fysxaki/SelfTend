@@ -159,3 +159,61 @@ export interface Wish {
   prize_id?: number | null  // 对应奖励商店里的奖品，还清时自动标记已兑换
   created_at: string
 }
+
+// 学习模块
+export type StudyLanguage = 'fr' | 'en' | 'ja'
+export type StudySkill = 'listening' | 'reading' | 'writing' | 'speaking' | 'vocab' | 'grammar' | 'review' | 'other'
+
+export interface StudyGoal {
+  id: number
+  language: StudyLanguage
+  target: string
+  deadline: string
+  priority: number
+  note: string
+  sort_order: number
+}
+
+export interface StudyTask {
+  id: number
+  batch: string
+  batch_title: string
+  language: StudyLanguage
+  skill: StudySkill
+  title: string
+  note: string
+  source: string
+  minutes: number
+  exp: number
+  sort_order: number
+  origin: 'plan' | 'manual' | 'fallback'
+  done: boolean
+  done_date: string
+  exp_awarded: number
+  created_at: string
+}
+
+export interface StudyScore {
+  id: number
+  date: string
+  language: StudyLanguage
+  exam: string
+  listening: number
+  reading: number
+  writing: number
+  speaking: number
+  overall: number
+  note: string
+  created_at: string
+}
+
+export interface StudyOverview {
+  today: string
+  goals: StudyGoal[]
+  pending: StudyTask[]
+  done_today: StudyTask[]
+  today_minutes: number
+  streak: number
+  days_last_7: number
+  days_last_28: number
+}
