@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { AnalyticsItem, ChatMessage, EnergyLog, LightsOutLog, Prize, RedemptionLog, ReviewLog, Season, SleepLog, Task, TaskLog, UserStats, Wish, WorryNote } from '@/types'
+import type { AnalyticsItem, ChatMessage, EnergyLog, JobApplication, LightsOutLog, QueueDomain, QueueHeartbeat, QueueTask, Prize, RedemptionLog, ReviewLog, Season, SleepLog, Task, TaskLog, UserStats, Wish, WorryNote } from '@/types'
 
 export const http = axios.create({
   baseURL: '/api',
@@ -158,3 +158,23 @@ export const getLightsOut = (params: { start_date: string; end_date: string }) =
 export const setLightsOut = (night: string, time: string) =>
   http.put<LightsOutLog, LightsOutLog>('/lights-out', { night_date: night, time })
 export const deleteLightsOut = (night: string) => http.delete(`/lights-out/${night}`)
+
+// 找工作：投递看板
+export type JobInput = Omit<JobApplication, 'id' | 'created_at' | 'updated_at'>
+export const getJobs = () => http.get<JobApplication[], JobApplication[]>('/jobs')
+export const createJob = (data: Partial<JobInput>) => http.post<JobApplication, JobApplication>('/jobs', data)
+export const updateJob = (id: number, data: JobInput) => http.put<JobApplication, JobApplication>(`/jobs/${id}`, data)
+export const deleteJob = (id: number) => http.delete(`/jobs/${id}`)
+
+// 待发任务队列：点按钮申请，不派活、不扣分
+export type QueueTodayResp = { today: QueueTask[]; queued: number; heartbeat: QueueHeartbeat }
+export type QueueRequestResp = { task: QueueTask | null; empty: boolean; heartbeat?: QueueHeartbeat }
+export const getQueueToday = (domain: QueueDomain) =>
+  http.get<QueueTodayResp, QueueTodayResp>('/queue/today', { params: { domain } })
+export const requestQueueTask = (domain: QueueDomain) =>
+  http.post<QueueRequestResp, QueueRequestResp>('/queue/request', { domain })
+export const completeQueueTask = (id: number) => http.post<{ exp: number }, { exp: number }>(`/queue/tasks/${id}/complete`)
+export const skipQueueTask = (id: number, reason: string) => http.post(`/queue/tasks/${id}/skip`, { reason })
+export const undoQueueTask = (id: number) => http.post(`/queue/tasks/${id}/undo`)
+export const noteQueueTask = (id: number, note: string) =>
+  http.post<{ note: string }, { note: string }>(`/queue/tasks/${id}/note`, { note })

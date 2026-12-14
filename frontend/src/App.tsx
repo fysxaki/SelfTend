@@ -13,6 +13,7 @@ import { useAppStore } from '@/stores/useAppStore'
 const Dashboard    = lazy(() => import('@/pages/Dashboard'))
 const Tasks        = lazy(() => import('@/pages/Tasks'))
 const RewardsHub   = lazy(() => import('@/pages/RewardsHub'))
+const JobsPage     = lazy(() => import('@/pages/Jobs'))
 const SeasonPage   = lazy(() => import('@/pages/Season'))
 const SleepPage    = lazy(() => import('@/pages/Sleep'))
 const AnalyticsPage = lazy(() => import('@/pages/Analytics'))
@@ -82,6 +83,7 @@ function AppLayout() {
           }>
             <Routes>
               <Route path="/"           element={<Dashboard />} />
+              <Route path="/jobs"       element={<JobsPage />} />
               <Route path="/tasks"      element={<Tasks />} />
               <Route path="/rewards"    element={<RewardsHub />} />
               {/* 心愿并入奖励页，旧地址跳过去 */}
