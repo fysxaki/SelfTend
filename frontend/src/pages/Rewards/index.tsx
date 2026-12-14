@@ -365,7 +365,7 @@ export default function Rewards() {
       <Drawer
         title="兑换记录"
         placement="right"
-        width={480}
+        size={480}
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
       >
