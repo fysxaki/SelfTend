@@ -1,0 +1,178 @@
+import { CheckOutlined, PlusOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Dropdown, Empty, Spin, Tag } from 'antd'
+import dayjs from 'dayjs'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  completeQueueTask,
+  getQueueToday,
+  requestQueueTask,
+  skipQueueTask,
+  undoQueueTask,
+  type QueueTodayResp,
+} from '@/api'
+import SectionTitle from '@/components/SectionTitle'
+import { useAppStore } from '@/stores/useAppStore'
+import type { QueueDomain, QueueHeartbeat, QueueTask } from '@/types'
+
+const SKIP_REASONS = ['太难', '没兴趣', '没时间', '其他']
+
+const SOURCE_LABEL: Record<QueueTask['source'], string> = {
+  claude: 'Claude',
+  deepseek: 'DeepSeek',
+  template: '模板',
+  manual: '手动',
+}
+
+const errMsg = (e: unknown, fallback: string) =>
+  (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback
+
+function heartbeatText(hb: QueueHeartbeat) {
+  if (hb.days_since < 0) return 'Claude 还没有补过货'
+  if (hb.days_since === 0) return `Claude 今天 ${dayjs(hb.last_heartbeat).format('HH:mm')} 补过货`
+  return `Claude 上次补货是 ${hb.days_since} 天前`
+}
+
+// 待发任务：点「申请」才发一个，做不做随你，不派活、不扣分
+export default function QueueCard({ domain }: { domain: QueueDomain }) {
+  const { message } = App.useApp()
+  const { fetchStats } = useAppStore()
+  const [data, setData] = useState<QueueTodayResp | null>(null)
+  const [busy, setBusy] = useState<number | 'request' | null>(null)
+  const [emptyHint, setEmptyHint] = useState<QueueHeartbeat | null>(null)
+
+  const load = useCallback(async () => {
+    setData(await getQueueToday(domain))
+  }, [domain])
+
+  useEffect(() => { load() }, [load])
+
+  const run = async (key: number | 'request', fn: () => Promise<unknown>, okText?: string) => {
+    setBusy(key)
+    try {
+      await fn()
+      if (okText) message.success(okText)
+      await Promise.all([load(), fetchStats()])
+    } catch (e) {
+      message.error(errMsg(e, '操作失败，请重试'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const requestNext = async () => {
+    const resp = await requestQueueTask(domain)
+    setEmptyHint(resp.empty ? (resp.heartbeat ?? null) : null)
+  }
+
+  const handleRequest = () => run('request', requestNext)
+
+  if (!data) return <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+
+  const active = data.today.filter((t) => t.status === 'assigned' || t.status === 'done')
+  const skipped = data.today.filter((t) => t.status === 'skipped')
+  const doneCount = data.today.filter((t) => t.status === 'done').length
+
+  return (
+    <div>
+      <SectionTitle
+        cn="今天的任务"
+        en="Today"
+        count={doneCount ? `完成 ${doneCount}` : undefined}
+        hint="想做的时候点一下，做不做随你"
+      />
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {active.length === 0 && (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没申请任务" style={{ margin: '8px 0' }} />
+        )}
+        {active.map((t) => (
+          <TaskRow
+            key={t.id}
+            task={t}
+            busy={busy === t.id}
+            onComplete={() => run(t.id, () => completeQueueTask(t.id), `完成！+${t.exp} 积分`)}
+            onSkip={(reason) => run(t.id, async () => {
+              await skipQueueTask(t.id, reason)
+              await requestNext()
+            }, '已换一个，原因会用来调整之后的任务')}
+            onUndo={() => run(t.id, () => undoQueueTask(t.id), '已撤销，积分已退回')}
+          />
+        ))}
+        {skipped.length > 0 && (
+          <div style={{ fontSize: 12, color: '#9ca3af' }}>
+            今天换掉了：{skipped.map((t) => `${t.title}${t.skip_reason ? `（${t.skip_reason}）` : ''}`).join('、')}
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
+        <Button type="primary" icon={<PlusOutlined />} loading={busy === 'request'} onClick={handleRequest}>
+          申请一个任务
+        </Button>
+        <span style={{ fontSize: 12, color: '#9ca3af' }}>
+          队列里还有 {data.queued} 个 · {heartbeatText(data.heartbeat)}
+        </span>
+      </div>
+
+      {emptyHint && (
+        <Alert
+          style={{ marginTop: 12 }}
+          type="info"
+          showIcon
+          closable
+          onClose={() => setEmptyHint(null)}
+          title="队列空了"
+          description={
+            <span>
+              {heartbeatText(emptyHint)}。可以在 Mac 上让 Claude 补货；
+              {emptyHint.stale ? 'Claude 已经一段时间没运行，之后可以在这里手动切到 DeepSeek 兜底（不会自动切换）。' : '定时任务下次运行时会自动补上。'}
+            </span>
+          }
+        />
+      )}
+    </div>
+  )
+}
+
+function TaskRow({
+  task, busy, onComplete, onSkip, onUndo,
+}: {
+  task: QueueTask
+  busy: boolean
+  onComplete: () => void
+  onSkip: (reason: string) => void
+  onUndo: () => void
+}) {
+  const done = task.status === 'done'
+  return (
+    <div
+      style={{
+        background: done ? '#f4f9f7' : '#fff', border: '1px solid #c8dcd6', borderRadius: 14,
+        padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+      }}
+    >
+      <div style={{ flex: 1, minWidth: 200 }}>
+        <div style={{ color: '#1e1826', fontWeight: 500, textDecoration: done ? 'line-through' : 'none' }}>{task.title}</div>
+        {task.detail && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2, whiteSpace: 'pre-wrap' }}>{task.detail}</div>}
+        <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 4 }}>
+          {task.minutes} 分钟 · +{done ? task.exp_awarded : task.exp} 积分
+          {task.reason && ` · ${task.reason}`}
+          <Tag bordered={false} style={{ marginLeft: 6, fontSize: 11 }}>{SOURCE_LABEL[task.source]}</Tag>
+        </div>
+      </div>
+      {done ? (
+        <Button size="small" icon={<UndoOutlined />} loading={busy} onClick={onUndo}>撤销</Button>
+      ) : (
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Dropdown
+            trigger={['click']}
+            menu={{ items: SKIP_REASONS.map((r) => ({ key: r, label: r })), onClick: ({ key }) => onSkip(key) }}
+          >
+            <Button size="small" icon={<SwapOutlined />} disabled={busy}>换一个</Button>
+          </Dropdown>
+          <Button type="primary" size="small" icon={<CheckOutlined />} loading={busy} onClick={onComplete}>完成</Button>
+        </div>
+      )}
+    </div>
+  )
+}

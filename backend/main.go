@@ -39,6 +39,8 @@ func main() {
 		&model.Wish{},
 		&model.WindDownCheck{},
 		&model.LightsOutLog{},
+		&model.JobApplication{},
+		&model.QueueTask{},
 	)
 
 	// 仅初始化 UserStats（业务必须存在的系统记录）
@@ -65,6 +67,10 @@ func main() {
 	r.POST("/api/energy-logs/import", middleware.ImportSecret(), handler.ImportEnergyLog(db))
 	// 供同步脚本查「最近哪几天缺记录」，用于自动补漏
 	r.GET("/api/sync-status", middleware.ImportSecret(), handler.SyncStatus(db))
+	// 任务队列补货：Mac 上的 Claude 定时任务先读上下文，再补货；每次运行都打心跳
+	r.GET("/api/queue/context", middleware.ImportSecret(), handler.GetQueueContext(db))
+	r.POST("/api/queue/import", middleware.ImportSecret(), handler.ImportQueueTasks(db))
+	r.POST("/api/queue/heartbeat", middleware.ImportSecret(), handler.QueueHeartbeat(db))
 
 	// 受保护路由
 	api := r.Group("/api", middleware.AccessCode())
@@ -146,6 +152,19 @@ func main() {
 		api.GET("/lights-out", handler.GetLightsOut(db))
 		api.PUT("/lights-out", handler.SetLightsOut(db))
 		api.DELETE("/lights-out/:night", handler.DeleteLightsOut(db))
+
+		// 找工作：投递看板
+		api.GET("/jobs", handler.GetJobApplications(db))
+		api.POST("/jobs", handler.CreateJobApplication(db))
+		api.PUT("/jobs/:id", handler.UpdateJobApplication(db))
+		api.DELETE("/jobs/:id", handler.DeleteJobApplication(db))
+
+		// 任务队列：点按钮申请，不派活、不扣分
+		api.GET("/queue/today", handler.GetQueueToday(db))
+		api.POST("/queue/request", handler.RequestQueueTask(db))
+		api.POST("/queue/tasks/:id/complete", handler.CompleteQueueTask(db))
+		api.POST("/queue/tasks/:id/skip", handler.SkipQueueTask(db))
+		api.POST("/queue/tasks/:id/undo", handler.UndoQueueTask(db))
 	}
 
 	// 只监听本机：外部流量一律经 Nginx（HTTPS）转发进来，不允许绕过 Nginx 直连 8080

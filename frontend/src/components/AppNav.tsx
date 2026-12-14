@@ -10,6 +10,7 @@ import {
   RightOutlined,
   RobotOutlined,
   ScheduleOutlined,
+  SolutionOutlined,
   TrophyOutlined,
 } from '@ant-design/icons'
 import { Drawer } from 'antd'
@@ -18,9 +19,10 @@ import { NavLink, useLocation } from 'react-router-dom'
 
 type NavItem = { path: string; icon: React.ReactNode; label: string }
 
-// 常用：每天会点的，始终显示（找工作 / 学习上线后加在这里）
+// 常用：每天会点的，始终显示（学习上线后加在找工作后面）
 const NAV_MAIN: NavItem[] = [
   { path: '/',      icon: <AppstoreOutlined />, label: '今日' },
+  { path: '/jobs',  icon: <SolutionOutlined />, label: '找工作' },
   { path: '/sleep', icon: <MoonOutlined />,     label: '睡眠' },
   { path: '/agent', icon: <RobotOutlined />,    label: 'AI 助手' },
 ]

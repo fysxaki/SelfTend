@@ -159,3 +159,54 @@ export interface Wish {
   prize_id?: number | null  // 对应奖励商店里的奖品，还清时自动标记已兑换
   created_at: string
 }
+
+// 找工作
+export type JobChannel = 'boss' | 'liepin' | 'maimai' | 'linkedin' | 'official' | 'referral' | 'other'
+export type JobRegion = 'cn' | 'overseas'
+export type JobDirection = 'fullstack' | 'fde' | 'data' | 'frontend' | 'other'
+export type JobStatus = 'applied' | 'talking' | 'interview' | 'offer' | 'rejected' | 'closed'
+
+export interface JobApplication {
+  id: number
+  company: string
+  role: string
+  channel: JobChannel
+  region: JobRegion
+  direction: JobDirection
+  jd_url: string
+  status: JobStatus
+  applied_date: string
+  next_step: string
+  note: string
+  created_at: string
+  updated_at: string
+}
+
+// 待发任务队列（找工作 / 学习通用）
+export type QueueDomain = 'job' | 'study'
+export type QueueStatus = 'queued' | 'assigned' | 'done' | 'skipped' | 'expired' | 'void'
+
+export interface QueueTask {
+  id: number
+  domain: QueueDomain
+  title: string
+  detail: string
+  minutes: number
+  exp: number
+  reason: string
+  source: 'claude' | 'deepseek' | 'template' | 'manual'
+  priority: number
+  batch: string
+  status: QueueStatus
+  assigned_date: string
+  done_at: string | null
+  skip_reason: string
+  exp_awarded: number
+  created_at: string
+}
+
+export interface QueueHeartbeat {
+  last_heartbeat: string
+  days_since: number // -1 = 从没运行过
+  stale: boolean
+}

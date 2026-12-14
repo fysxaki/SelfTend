@@ -170,3 +170,43 @@ type WorryNote struct {
 	ResolvedAt *time.Time `json:"resolved_at"`                  // 处理时间
 	CreatedAt  time.Time  `json:"created_at"`                   // 记下的时间
 }
+
+// JobApplication 投递记录（找工作看板）
+type JobApplication struct {
+	ID          uint      `json:"id" gorm:"primaryKey"`
+	Company     string    `json:"company"`
+	Role        string    `json:"role"`
+	Channel     string    `json:"channel"`   // boss / liepin / maimai / linkedin / official / referral / other
+	Region      string    `json:"region"`    // cn / overseas
+	Direction   string    `json:"direction"` // fullstack / fde / data / frontend / other
+	JDURL       string    `json:"jd_url"`
+	Status      string    `json:"status" gorm:"index"` // applied / talking / interview / offer / rejected / closed
+	AppliedDate string    `json:"applied_date"`        // YYYY-MM-DD
+	NextStep    string    `json:"next_step"`
+	Note        string    `json:"note"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// QueueTask 待发任务队列（找工作 / 学习通用）。
+// Claude 定时补货写入 queued；用户点「申请」才分配到当天，不派活、不扣分。
+// 状态：queued 排队中 → assigned 今天已分配 → done 完成 / skipped 换掉 / expired 当天没做完；
+// 排队太久没人领的标 void。所有状态都保留，作为之后出题的依据（不删记录）。
+type QueueTask struct {
+	ID           uint       `json:"id" gorm:"primaryKey"`
+	Domain       string     `json:"domain" gorm:"index"` // job / study
+	Title        string     `json:"title"`               // 一句话说清做什么
+	Detail       string     `json:"detail"`              // 可选：步骤、链接、提示
+	Minutes      int        `json:"minutes"`
+	Exp          float64    `json:"exp"`
+	Reason       string     `json:"reason"` // 为什么出这个任务
+	Source       string     `json:"source"` // claude / deepseek / template / manual
+	Priority     int        `json:"priority"`
+	Batch        string     `json:"batch" gorm:"index"`
+	Status       string     `json:"status" gorm:"index"`
+	AssignedDate string     `json:"assigned_date" gorm:"index"` // YYYY-MM-DD (CST)
+	DoneAt       *time.Time `json:"done_at"`
+	SkipReason   string     `json:"skip_reason"`
+	ExpAwarded   float64    `json:"exp_awarded"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
