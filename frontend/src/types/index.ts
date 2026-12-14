@@ -201,6 +201,7 @@ export interface QueueTask {
   assigned_date: string
   done_at: string | null
   skip_reason: string
+  note: string
   exp_awarded: number
   created_at: string
 }

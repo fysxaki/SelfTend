@@ -1,19 +1,15 @@
-import { SolutionOutlined } from '@ant-design/icons'
+import { LockOutlined, SolutionOutlined } from '@ant-design/icons'
 import { App, Button, Collapse, Input } from 'antd'
 import { useEffect, useState } from 'react'
 import { getUserConfig, setUserConfig } from '@/api'
 import { FloatingDecorations } from '@/components/Decorations'
 import QueueCard from '@/components/QueueCard'
 import JobBoard from './JobBoard'
+import { FEEDBACK_TIPS, PROFILE_TEMPLATE, PROFILE_TIPS } from './profileGuide'
 
 // 求职档案只存数据库（UserConfig），不进代码仓库；Claude 补货时通过上下文接口读取
 const PROFILE_KEY = 'profile_job'
-const PROFILE_PLACEHOLDER = `写给 AI 看的，越具体出的任务越准，比如：
-· 目标：国内 + 海外都投；方向：全栈（前端 + 任意后端）、FDE、数据分析
-· 优势：几年前端经验、React/TS、做过的项目……
-· 短板：后端项目经验少、英文面试……
-· 偏好：每个任务 30~60 分钟，一句话说清
-· 不考虑：……`
+const PROFILE_PLACEHOLDER = '写给 AI 看的，越具体出的任务越准。不知道写什么可以点右下角「填入模板」。'
 
 export default function JobsPage() {
   return (
@@ -72,7 +68,8 @@ function ProfileCard() {
             <span>
               <strong style={{ color: '#2f5d59' }}>求职档案</strong>
               <span style={{ fontSize: 12, color: '#9ca3af', marginLeft: 8 }}>
-                只存在你的数据库里，AI 出任务时会读{saved ? '' : ' · 还没填'}
+                <LockOutlined style={{ marginRight: 4 }} />
+                只存在你的数据库里，需要访问码才能看，AI 出任务时会读{saved ? '' : ' · 还没填'}
               </span>
             </span>
           ),
@@ -84,13 +81,34 @@ function ProfileCard() {
                 placeholder={PROFILE_PLACEHOLDER}
                 autoSize={{ minRows: 6, maxRows: 16 }}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+                <Button
+                  disabled={!!value.trim()}
+                  onClick={() => setValue(PROFILE_TEMPLATE.replace('YYYY-MM-DD', new Date().toLocaleDateString('sv-SE')))}
+                >
+                  填入模板
+                </Button>
                 <Button type="primary" loading={saving} disabled={value === saved} onClick={save}>保存</Button>
               </div>
+              <ProfileTips />
             </div>
           ),
         }]}
       />
+    </div>
+  )
+}
+
+function ProfileTips() {
+  const h = { fontSize: 13, fontWeight: 600, color: '#2f5d59', margin: '16px 0 6px' } as const
+  return (
+    <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.7 }}>
+      <div style={h}>怎么写才有用</div>
+      {PROFILE_TIPS.map((t) => (
+        <div key={t.title}><strong style={{ color: '#3d6d68' }}>{t.title}</strong>：{t.body}</div>
+      ))}
+      <div style={h}>日常怎么喂数据</div>
+      {FEEDBACK_TIPS.map((t) => <div key={t}>· {t}</div>)}
     </div>
   )
 }

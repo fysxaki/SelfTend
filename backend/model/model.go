@@ -207,6 +207,7 @@ type QueueTask struct {
 	AssignedDate string     `json:"assigned_date" gorm:"index"` // YYYY-MM-DD (CST)
 	DoneAt       *time.Time `json:"done_at"`
 	SkipReason   string     `json:"skip_reason"`
+	Note         string     `json:"note"` // 完成后一句话反馈：效果如何，给下次出题参考
 	ExpAwarded   float64    `json:"exp_awarded"`
 	CreatedAt    time.Time  `json:"created_at"`
 }

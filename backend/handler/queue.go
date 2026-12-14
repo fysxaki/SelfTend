@@ -169,8 +169,22 @@ func CompleteQueueTask(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+const (
+	queueSkipReasonMax = 100
+	queueNoteMax       = 200
+)
+
+// clipRunes 按字符（不是字节）截断，避免把中文截成乱码
+func clipRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > max {
+		return string(r[:max])
+	}
+	return s
+}
+
 type skipQueueReq struct {
-	Reason string `json:"reason"` // 太难 / 没兴趣 / 没时间 / 其他，可空
+	Reason string `json:"reason"` // 太难 / 没兴趣 / 没时间 / 其他：自由填写，可空
 }
 
 // SkipQueueTask 「换一个」：记下原因（给下次出题参考），不扣分
@@ -183,7 +197,7 @@ func SkipQueueTask(db *gorm.DB) gin.HandlerFunc {
 		var req skipQueueReq
 		_ = c.ShouldBindJSON(&req)
 		db.Model(&model.QueueTask{}).Where("id = ?", task.ID).
-			Updates(map[string]any{"status": "skipped", "skip_reason": strings.TrimSpace(req.Reason)})
+			Updates(map[string]any{"status": "skipped", "skip_reason": clipRunes(req.Reason, queueSkipReasonMax)})
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	}
 }
@@ -203,6 +217,28 @@ func UndoQueueTask(db *gorm.DB) gin.HandlerFunc {
 		}
 		deductExp(db, task.ExpAwarded)
 		c.JSON(http.StatusOK, gin.H{"ok": true})
+	}
+}
+
+type noteQueueReq struct {
+	Note string `json:"note"`
+}
+
+// NoteQueueTask 给今天完成的任务补一句「效果如何」，可反复改；空字符串即清除
+func NoteQueueTask(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		task, ok := findTodayQueueTask(db, c, "done")
+		if !ok {
+			return
+		}
+		var req noteQueueReq
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+			return
+		}
+		note := clipRunes(req.Note, queueNoteMax)
+		db.Model(&model.QueueTask{}).Where("id = ?", task.ID).Update("note", note)
+		c.JSON(http.StatusOK, gin.H{"note": note})
 	}
 }
 

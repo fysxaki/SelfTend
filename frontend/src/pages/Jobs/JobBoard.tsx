@@ -199,7 +199,7 @@ function JobModal({
         <Form.Item name="next_step" label="下一步（可选）">
           <Input placeholder="如：周三二面 / 等 HR 回复" />
         </Form.Item>
-        <Form.Item name="note" label="备注（可选）">
+        <Form.Item name="note" label="备注（可选）" extra="被拒或面试后写一句：问了什么、卡在哪。Claude 出题会参考">
           <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} />
         </Form.Item>
       </Form>

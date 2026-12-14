@@ -1,10 +1,11 @@
-import { CheckOutlined, PlusOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Dropdown, Empty, Spin, Tag } from 'antd'
+import { CheckOutlined, EditOutlined, PlusOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons'
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Spin, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useCallback, useEffect, useState } from 'react'
 import {
   completeQueueTask,
   getQueueToday,
+  noteQueueTask,
   requestQueueTask,
   skipQueueTask,
   undoQueueTask,
@@ -14,7 +15,9 @@ import SectionTitle from '@/components/SectionTitle'
 import { useAppStore } from '@/stores/useAppStore'
 import type { QueueDomain, QueueHeartbeat, QueueTask } from '@/types'
 
-const SKIP_REASONS = ['太难', '没兴趣', '没时间', '其他']
+const SKIP_REASONS = ['太难', '没兴趣', '没时间']
+const SKIP_OTHER = '其他'
+const NOTE_MAX = 200
 
 const SOURCE_LABEL: Record<QueueTask['source'], string> = {
   claude: 'Claude',
@@ -39,6 +42,8 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
   const [data, setData] = useState<QueueTodayResp | null>(null)
   const [busy, setBusy] = useState<number | 'request' | null>(null)
   const [emptyHint, setEmptyHint] = useState<QueueHeartbeat | null>(null)
+  const [otherFor, setOtherFor] = useState<QueueTask | null>(null)
+  const [otherText, setOtherText] = useState('')
 
   const load = useCallback(async () => {
     setData(await getQueueToday(domain))
@@ -66,6 +71,19 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
 
   const handleRequest = () => run('request', requestNext)
 
+  const skip = (t: QueueTask, reason: string) => run(t.id, async () => {
+    await skipQueueTask(t.id, reason)
+    await requestNext()
+  }, '已换一个，原因会用来调整之后的任务')
+
+  const submitOther = () => {
+    if (!otherFor) return
+    const text = otherText.trim()
+    skip(otherFor, text ? `其他：${text}` : SKIP_OTHER)
+    setOtherFor(null)
+    setOtherText('')
+  }
+
   if (!data) return <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
 
   const active = data.today.filter((t) => t.status === 'assigned' || t.status === 'done')
@@ -91,10 +109,8 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
             task={t}
             busy={busy === t.id}
             onComplete={() => run(t.id, () => completeQueueTask(t.id), `完成！+${t.exp} 积分`)}
-            onSkip={(reason) => run(t.id, async () => {
-              await skipQueueTask(t.id, reason)
-              await requestNext()
-            }, '已换一个，原因会用来调整之后的任务')}
+            onSkip={(reason) => (reason === SKIP_OTHER ? setOtherFor(t) : skip(t, reason))}
+            onNote={(note) => run(t.id, () => noteQueueTask(t.id, note), note ? '记下了，下次出题会参考' : '已清除')}
             onUndo={() => run(t.id, () => undoQueueTask(t.id), '已撤销，积分已退回')}
           />
         ))}
@@ -113,6 +129,29 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
           队列里还有 {data.queued} 个 · {heartbeatText(data.heartbeat)}
         </span>
       </div>
+
+      <Modal
+        open={!!otherFor}
+        title="为什么想换掉？"
+        okText="换一个"
+        cancelText="算了"
+        onOk={submitOther}
+        onCancel={() => { setOtherFor(null); setOtherText('') }}
+        destroyOnHidden
+      >
+        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 8 }}>
+          一句话就行，比如「要先改完简历才能投」「这个方向不想做了」。Claude 下次出题会参考。
+        </div>
+        <Input.TextArea
+          autoFocus
+          value={otherText}
+          onChange={(e) => setOtherText(e.target.value)}
+          maxLength={90}
+          showCount
+          autoSize={{ minRows: 2, maxRows: 4 }}
+          placeholder="可以不填，直接点「换一个」"
+        />
+      </Modal>
 
       {emptyHint && (
         <Alert
@@ -135,15 +174,22 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
 }
 
 function TaskRow({
-  task, busy, onComplete, onSkip, onUndo,
+  task, busy, onComplete, onSkip, onUndo, onNote,
 }: {
   task: QueueTask
   busy: boolean
   onComplete: () => void
   onSkip: (reason: string) => void
   onUndo: () => void
+  onNote: (note: string) => void
 }) {
   const done = task.status === 'done'
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(task.note)
+  const saveNote = () => {
+    setEditing(false)
+    if (draft.trim() !== task.note) onNote(draft.trim())
+  }
   return (
     <div
       style={{
@@ -166,11 +212,38 @@ function TaskRow({
         <div style={{ display: 'flex', gap: 6 }}>
           <Dropdown
             trigger={['click']}
-            menu={{ items: SKIP_REASONS.map((r) => ({ key: r, label: r })), onClick: ({ key }) => onSkip(key) }}
+            menu={{
+              items: [...SKIP_REASONS, SKIP_OTHER].map((r) => ({ key: r, label: r === SKIP_OTHER ? '其他（写一句）' : r })),
+              onClick: ({ key }) => onSkip(key),
+            }}
           >
             <Button size="small" icon={<SwapOutlined />} disabled={busy}>换一个</Button>
           </Dropdown>
           <Button type="primary" size="small" icon={<CheckOutlined />} loading={busy} onClick={onComplete}>完成</Button>
+        </div>
+      )}
+      {done && (
+        <div style={{ flexBasis: '100%', fontSize: 12 }}>
+          {editing ? (
+            <Input
+              size="small"
+              autoFocus
+              value={draft}
+              maxLength={NOTE_MAX}
+              onChange={(e) => setDraft(e.target.value)}
+              onPressEnter={saveNote}
+              onBlur={saveNote}
+              placeholder="效果如何？比如「投了 5 家，2 家已读」「卡在项目亮点写不出来」，回车保存"
+            />
+          ) : task.note ? (
+            <span style={{ color: '#3d6d68', cursor: 'pointer' }} onClick={() => { setDraft(task.note); setEditing(true) }}>
+              效果：{task.note} <EditOutlined style={{ color: '#9ca3af' }} />
+            </span>
+          ) : (
+            <Button type="link" size="small" style={{ padding: 0, fontSize: 12 }} onClick={() => { setDraft(''); setEditing(true) }}>
+              + 补一句效果如何（选填，Claude 会参考）
+            </Button>
+          )}
         </div>
       )}
     </div>

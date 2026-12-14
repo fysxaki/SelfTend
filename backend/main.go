@@ -165,6 +165,7 @@ func main() {
 		api.POST("/queue/tasks/:id/complete", handler.CompleteQueueTask(db))
 		api.POST("/queue/tasks/:id/skip", handler.SkipQueueTask(db))
 		api.POST("/queue/tasks/:id/undo", handler.UndoQueueTask(db))
+		api.POST("/queue/tasks/:id/note", handler.NoteQueueTask(db))
 	}
 
 	// 只监听本机：外部流量一律经 Nginx（HTTPS）转发进来，不允许绕过 Nginx 直连 8080
