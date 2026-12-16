@@ -1,0 +1,10 @@
+[Unit]
+Description=每天 03:30 备份 SelfTend 数据库
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# 错过（比如关机）时开机后补跑一次
+Persistent=true
+
+[Install]
+WantedBy=timers.target
