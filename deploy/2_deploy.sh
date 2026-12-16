@@ -11,8 +11,13 @@ APP_DIR=/opt/selftend
 
 cd "$APP_DIR"
 
-echo "📥 拉取最新代码..."
-git pull
+# bash 是边执行边读脚本文件的：git pull 改了本脚本后，后半段会按旧的字节位置读新文件，
+# 新加的步骤可能被跳过或错位执行。所以拉完代码后用新版脚本重新执行一遍（只拉一次）。
+if [ "${SELFTEND_DEPLOY_PULLED:-}" != "1" ]; then
+  echo "📥 拉取最新代码..."
+  git pull
+  SELFTEND_DEPLOY_PULLED=1 exec bash "$APP_DIR/deploy/2_deploy.sh" "$@"
+fi
 
 # ── 构建前端 ────────────────────────────────────────────────
 echo "🔨 构建前端..."
