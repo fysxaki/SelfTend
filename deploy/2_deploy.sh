@@ -33,7 +33,18 @@ cp "$APP_DIR/deploy/nginx.conf" /etc/nginx/sites-available/selftend
 ln -sf /etc/nginx/sites-available/selftend /etc/nginx/sites-enabled/selftend
 # 删掉默认站点避免冲突
 rm -f /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
+nginx -t
+# reload 失败（比如端口冲突）时 systemctl 也返回成功，nginx 会继续跑旧配置，问题被藏到下次重启才爆发。
+# 所以 reload 后检查错误日志里新增的 [emerg]，有就立刻失败。
+NGINX_ERR=/var/log/nginx/error.log
+ERR_LINES_BEFORE=$(wc -l < "$NGINX_ERR" 2>/dev/null || echo 0)
+systemctl reload nginx
+sleep 1
+if tail -n +"$((ERR_LINES_BEFORE + 1))" "$NGINX_ERR" 2>/dev/null | grep -q '\[emerg\]'; then
+  echo "❌ Nginx 新配置没有生效（仍在跑旧配置），错误："
+  tail -n +"$((ERR_LINES_BEFORE + 1))" "$NGINX_ERR" | grep '\[emerg\]' | tail -5
+  exit 1
+fi
 echo "✅ Nginx 已更新"
 
 # ── 配置并重启 systemd 服务 ────────────────────────────────
@@ -51,6 +62,13 @@ else
   journalctl -u selftend -n 20
   exit 1
 fi
+
+# ── 数据库每日备份 ─────────────────────────────────────────
+cp "$APP_DIR/deploy/selftend-backup.service" /etc/systemd/system/
+cp "$APP_DIR/deploy/selftend-backup.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now selftend-backup.timer
+echo "✅ 数据库每日备份已启用（03:30，每日留 30 天 + 每月 1 号留 12 个月 → /root/backups/selftend）"
 
 # ── Garmin 睡眠自动同步（仅当 garmin/.env 已配置才安装）────────────────
 if [ -f "$APP_DIR/garmin/.env" ]; then

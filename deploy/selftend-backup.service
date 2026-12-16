@@ -1,0 +1,6 @@
+[Unit]
+Description=SelfTend 数据库每日备份
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/selftend/deploy/backup-db.sh
