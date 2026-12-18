@@ -176,5 +176,9 @@ export const requestQueueTask = (domain: QueueDomain) =>
 export const completeQueueTask = (id: number) => http.post<{ exp: number }, { exp: number }>(`/queue/tasks/${id}/complete`)
 export const skipQueueTask = (id: number, reason: string) => http.post(`/queue/tasks/${id}/skip`, { reason })
 export const undoQueueTask = (id: number) => http.post(`/queue/tasks/${id}/undo`)
+// DeepSeek 兜底：只在用户点了确认弹窗后调用；生成要 10~60 秒，超时放宽
+export type QueueFallbackResp = { inserted: number; skipped_duplicate: number; batch: string }
+export const generateQueueFallback = (domain: QueueDomain) =>
+  http.post<QueueFallbackResp, QueueFallbackResp>('/queue/fallback', { domain, confirm: true }, { timeout: 130000 })
 export const noteQueueTask = (id: number, note: string) =>
   http.post<{ note: string }, { note: string }>(`/queue/tasks/${id}/note`, { note })

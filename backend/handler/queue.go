@@ -14,12 +14,14 @@ import (
 )
 
 const (
-	queueHeartbeatKey     = "queue_heartbeat_claude" // Claude 最后一次补货运行时间（RFC3339）
-	queueStaleDays        = 3                        // 超过这么多天没心跳，界面上提示可以手动切 DeepSeek（不自动切）
-	queueVoidAfterDays    = 14                       // 排队这么久没人领就作废，情况已经变了
-	queueDedupeDays       = 30                       // 30 天内做过的同名任务不再入队
-	queueMaxImport        = 20
-	queueProfileKeyPrefix = "profile_" // 个人档案（目标、方向、偏好）存在 UserConfig，不进代码
+	queueHeartbeatKey      = "queue_heartbeat_claude" // Claude 最后一次补货运行时间（RFC3339）
+	queueStaleDays         = 3                        // 超过这么多天没心跳，界面上提示可以手动切 DeepSeek（不自动切）
+	queueVoidAfterDays     = 14                       // 排队这么久没人领就作废，情况已经变了
+	queueDedupeDays        = 30                       // 30 天内做过的同名任务不再入队
+	queueMaxImport         = 20
+	queueProfileKeyPrefix  = "profile_"   // L2 个人档案（目标、方向、偏好）存在 UserConfig，不进代码
+	queueSummaryKeyPrefix  = "summary_"   // L1 最新周总结
+	queueTemplateKeyPrefix = "templates_" // L3 任务模板库
 )
 
 var queueDomains = map[string]bool{"job": true, "study": true}
@@ -242,44 +244,48 @@ func NoteQueueTask(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// GetQueueContext 给补货的 AI 看的上下文（X-Import-Secret 鉴权）。
-// 统一由这里组装，Claude 和以后的 DeepSeek 兜底拿到的输入完全一样。
+// buildQueueContext 组装给补货 AI 看的上下文。
+// Claude（经 /api/queue/context）和 DeepSeek 兜底（经 /api/queue/fallback）用的是同一份，保证输入一致。
+func buildQueueContext(db *gorm.DB, domain string) gin.H {
+	expireQueueTasks(db)
+	var queued []model.QueueTask
+	db.Where("domain = ? AND status = ?", domain, "queued").Order("priority desc, id asc").Find(&queued)
+
+	since := time.Now().In(cst).AddDate(0, 0, -27).Format("2006-01-02")
+	var recent []model.QueueTask
+	db.Where("domain = ? AND assigned_date >= ?", domain, since).Order("assigned_date asc, id asc").Find(&recent)
+
+	out := gin.H{
+		"today":     todayCSTDate(),
+		"domain":    domain,
+		"profile":   getConfig(db, queueProfileKeyPrefix+domain, ""),  // L2 用户手写档案
+		"summary":   getConfig(db, queueSummaryKeyPrefix+domain, ""),  // L1 最新周总结（Claude 周任务写入）
+		"templates": getConfig(db, queueTemplateKeyPrefix+domain, ""), // L3 任务模板库（Claude 周任务写入）
+		"queued":    queued,
+		"recent_28": recent,
+		"heartbeat": readHeartbeat(db),
+	}
+	if domain == "job" {
+		var apps []model.JobApplication
+		db.Order("updated_at desc").Limit(60).Find(&apps)
+		counts := map[string]int{}
+		for _, a := range apps {
+			counts[a.Status]++
+		}
+		out["applications"] = apps
+		out["application_counts"] = counts
+	}
+	return out
+}
+
+// GetQueueContext 给 Mac 上 Claude 定时任务读的上下文（X-Import-Secret 鉴权）
 func GetQueueContext(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		domain, ok := queueDomain(c, c.Query("domain"))
 		if !ok {
 			return
 		}
-		expireQueueTasks(db)
-		var profile model.UserConfig
-		db.Where("key = ?", queueProfileKeyPrefix+domain).First(&profile)
-
-		var queued []model.QueueTask
-		db.Where("domain = ? AND status = ?", domain, "queued").Order("priority desc, id asc").Find(&queued)
-
-		since := time.Now().In(cst).AddDate(0, 0, -27).Format("2006-01-02")
-		var recent []model.QueueTask
-		db.Where("domain = ? AND assigned_date >= ?", domain, since).Order("assigned_date asc, id asc").Find(&recent)
-
-		out := gin.H{
-			"today":     todayCSTDate(),
-			"domain":    domain,
-			"profile":   profile.Value,
-			"queued":    queued,
-			"recent_28": recent,
-			"heartbeat": readHeartbeat(db),
-		}
-		if domain == "job" {
-			var apps []model.JobApplication
-			db.Order("updated_at desc").Limit(60).Find(&apps)
-			counts := map[string]int{}
-			for _, a := range apps {
-				counts[a.Status]++
-			}
-			out["applications"] = apps
-			out["application_counts"] = counts
-		}
-		c.JSON(http.StatusOK, out)
+		c.JSON(http.StatusOK, buildQueueContext(db, domain))
 	}
 }
 
@@ -295,12 +301,62 @@ type queueTaskInput struct {
 type importQueueReq struct {
 	Domain string           `json:"domain"`
 	Batch  string           `json:"batch"`
-	Source string           `json:"source"` // 默认 claude
+	Source string           `json:"source"` // claude（默认）/ template
 	Tasks  []queueTaskInput `json:"tasks"`
 }
 
-// ImportQueueTasks 补货（X-Import-Secret 鉴权）：只追加，不动已有任务。
-// 队列里已有的、或 30 天内做完的同名任务自动跳过，所以重复运行不会重复入队。
+// validateQueueTasks 清理并校验待写入的任务；返回给用户看的错误信息
+func validateQueueTasks(domain string, tasks []queueTaskInput) string {
+	if len(tasks) == 0 || len(tasks) > queueMaxImport {
+		return "一次补货应有 1~20 个任务"
+	}
+	for i := range tasks {
+		t := &tasks[i]
+		t.Title, t.Detail, t.Reason = strings.TrimSpace(t.Title), strings.TrimSpace(t.Detail), strings.TrimSpace(t.Reason)
+		if t.Title == "" {
+			return "第 " + strconv.Itoa(i+1) + " 个任务没有标题"
+		}
+		if t.Minutes < 5 || t.Minutes > 180 {
+			return "第 " + strconv.Itoa(i+1) + " 个任务时长应在 5~180 分钟"
+		}
+		if t.Exp <= 0 {
+			t.Exp = defaultQueueExp(domain, t.Minutes)
+		}
+	}
+	return ""
+}
+
+// insertQueueTasks 只追加：队列里已有的、或 30 天内做完的同名任务自动跳过
+func insertQueueTasks(db *gorm.DB, domain, batch, source string, tasks []queueTaskInput) (inserted, skipped int, err error) {
+	dedupeSince := time.Now().In(cst).AddDate(0, 0, -queueDedupeDays).Format("2006-01-02")
+	err = db.Transaction(func(tx *gorm.DB) error {
+		for _, t := range tasks {
+			var n int64
+			tx.Model(&model.QueueTask{}).Where(
+				"domain = ? AND title = ? AND (status IN ? OR (status = ? AND assigned_date >= ?))",
+				domain, t.Title, []string{"queued", "assigned"}, "done", dedupeSince,
+			).Count(&n)
+			if n > 0 {
+				skipped++
+				continue
+			}
+			task := model.QueueTask{
+				Domain: domain, Title: t.Title, Detail: t.Detail, Minutes: t.Minutes, Exp: t.Exp,
+				Reason: t.Reason, Priority: t.Priority, Source: source, Batch: batch, Status: "queued",
+			}
+			if err := tx.Create(&task).Error; err != nil {
+				return err
+			}
+			inserted++
+		}
+		return nil
+	})
+	return
+}
+
+// ImportQueueTasks 补货（X-Import-Secret 鉴权，给 Mac 上的 Claude 定时任务用）。
+// source 不接受 deepseek：DeepSeek 只能由用户在界面上手动确认后经 /api/queue/fallback 触发，
+// 持有导入密钥的自动化程序无权以 DeepSeek 名义补货。
 func ImportQueueTasks(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req importQueueReq
@@ -320,54 +376,15 @@ func ImportQueueTasks(db *gorm.DB) gin.HandlerFunc {
 		if req.Source == "" {
 			req.Source = "claude"
 		}
-		if req.Source != "claude" && req.Source != "deepseek" && req.Source != "template" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "source 只能是 claude / deepseek / template"})
+		if req.Source != "claude" && req.Source != "template" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "source 只能是 claude / template；DeepSeek 兜底只能在界面上手动确认后触发"})
 			return
 		}
-		if len(req.Tasks) == 0 || len(req.Tasks) > queueMaxImport {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "一次补货应有 1~20 个任务"})
+		if msg := validateQueueTasks(domain, req.Tasks); msg != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
 			return
 		}
-		for i := range req.Tasks {
-			t := &req.Tasks[i]
-			t.Title, t.Detail, t.Reason = strings.TrimSpace(t.Title), strings.TrimSpace(t.Detail), strings.TrimSpace(t.Reason)
-			if t.Title == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "第 " + strconv.Itoa(i+1) + " 个任务没有标题"})
-				return
-			}
-			if t.Minutes < 5 || t.Minutes > 180 {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "第 " + strconv.Itoa(i+1) + " 个任务时长应在 5~180 分钟"})
-				return
-			}
-			if t.Exp <= 0 {
-				t.Exp = defaultQueueExp(domain, t.Minutes)
-			}
-		}
-
-		dedupeSince := time.Now().In(cst).AddDate(0, 0, -queueDedupeDays).Format("2006-01-02")
-		var inserted, skipped int
-		err := db.Transaction(func(tx *gorm.DB) error {
-			for _, t := range req.Tasks {
-				var n int64
-				tx.Model(&model.QueueTask{}).Where(
-					"domain = ? AND title = ? AND (status IN ? OR (status = ? AND assigned_date >= ?))",
-					domain, t.Title, []string{"queued", "assigned"}, "done", dedupeSince,
-				).Count(&n)
-				if n > 0 {
-					skipped++
-					continue
-				}
-				task := model.QueueTask{
-					Domain: domain, Title: t.Title, Detail: t.Detail, Minutes: t.Minutes, Exp: t.Exp,
-					Reason: t.Reason, Priority: t.Priority, Source: req.Source, Batch: req.Batch, Status: "queued",
-				}
-				if err := tx.Create(&task).Error; err != nil {
-					return err
-				}
-				inserted++
-			}
-			return nil
-		})
+		inserted, skipped, err := insertQueueTasks(db, domain, req.Batch, req.Source, req.Tasks)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
