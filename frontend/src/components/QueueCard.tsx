@@ -1,9 +1,10 @@
-import { CheckOutlined, EditOutlined, PlusOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons'
+import { CheckOutlined, EditOutlined, PlusOutlined, RobotOutlined, SwapOutlined, UndoOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Dropdown, Empty, Input, Modal, Spin, Tag } from 'antd'
 import dayjs from 'dayjs'
 import { useCallback, useEffect, useState } from 'react'
 import {
   completeQueueTask,
+  generateQueueFallback,
   getQueueToday,
   noteQueueTask,
   requestQueueTask,
@@ -37,10 +38,10 @@ function heartbeatText(hb: QueueHeartbeat) {
 
 // 待发任务：点「申请」才发一个，做不做随你，不派活、不扣分
 export default function QueueCard({ domain }: { domain: QueueDomain }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const { fetchStats } = useAppStore()
   const [data, setData] = useState<QueueTodayResp | null>(null)
-  const [busy, setBusy] = useState<number | 'request' | null>(null)
+  const [busy, setBusy] = useState<number | 'request' | 'fallback' | null>(null)
   const [emptyHint, setEmptyHint] = useState<QueueHeartbeat | null>(null)
   const [otherFor, setOtherFor] = useState<QueueTask | null>(null)
   const [otherText, setOtherText] = useState('')
@@ -51,7 +52,7 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
 
   useEffect(() => { load() }, [load])
 
-  const run = async (key: number | 'request', fn: () => Promise<unknown>, okText?: string) => {
+  const run = async (key: number | 'request' | 'fallback', fn: () => Promise<unknown>, okText?: string) => {
     setBusy(key)
     try {
       await fn()
@@ -70,6 +71,30 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
   }
 
   const handleRequest = () => run('request', requestNext)
+
+  // 切到 DeepSeek 必须经过这个确认弹窗；后端也要求 confirm=true，且没有任何自动触发入口
+  const confirmFallback = () => {
+    modal.confirm({
+      title: '用 DeepSeek 临时补 3 个任务？',
+      icon: <RobotOutlined />,
+      okText: '确认，用 DeepSeek 生成',
+      cancelText: '再等等 Claude',
+      width: 460,
+      content: (
+        <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+          <div>· 质量通常不如 Claude，会优先从模板库里挑选。</div>
+          <div>· 会把你的档案、周总结、近 28 天任务记录{domain === 'job' ? '和投递记录' : ''}发给 DeepSeek（和 AI 助手用的是同一个服务）。</div>
+          <div>· <strong>只补这一次，不会自动切换</strong>。Claude 恢复后照常补货。</div>
+          <div>· 每天最多 2 次，生成大约需要半分钟。</div>
+        </div>
+      ),
+      onOk: () => run('fallback', async () => {
+        const r = await generateQueueFallback(domain)
+        message.success(`DeepSeek 补了 ${r.inserted} 个任务`)
+        await requestNext()
+      }),
+    })
+  }
 
   const skip = (t: QueueTask, reason: string) => run(t.id, async () => {
     await skipQueueTask(t.id, reason)
@@ -162,10 +187,25 @@ export default function QueueCard({ domain }: { domain: QueueDomain }) {
           onClose={() => setEmptyHint(null)}
           title="队列空了"
           description={
-            <span>
-              {heartbeatText(emptyHint)}。可以在 Mac 上让 Claude 补货；
-              {emptyHint.stale ? 'Claude 已经一段时间没运行，之后可以在这里手动切到 DeepSeek 兜底（不会自动切换）。' : '定时任务下次运行时会自动补上。'}
-            </span>
+            <div>
+              <div>
+                {heartbeatText(emptyHint)}。
+                {emptyHint.days_since < 0
+                  ? '可以等 Mac 上的定时任务第一次运行；急用的话也可以手动用 DeepSeek 临时补几个。'
+                  : emptyHint.stale
+                    ? '看起来 Claude 最近没能运行（Mac 没开机或 Claude 不可用），可以手动用 DeepSeek 临时补几个。'
+                    : 'Claude 最近运行过，一般等明早定时补货就行；急用的话也可以手动用 DeepSeek 临时补几个。'}
+              </div>
+              <Button
+                size="small"
+                icon={<RobotOutlined />}
+                loading={busy === 'fallback'}
+                onClick={confirmFallback}
+                style={{ marginTop: 8 }}
+              >
+                用 DeepSeek 临时补货…
+              </Button>
+            </div>
           }
         />
       )}

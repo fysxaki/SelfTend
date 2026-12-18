@@ -166,6 +166,8 @@ func main() {
 		api.POST("/queue/tasks/:id/skip", handler.SkipQueueTask(db))
 		api.POST("/queue/tasks/:id/undo", handler.UndoQueueTask(db))
 		api.POST("/queue/tasks/:id/note", handler.NoteQueueTask(db))
+		// DeepSeek 兜底：只能由用户在界面上确认后调用（AccessCode），没有任何自动触发入口
+		api.POST("/queue/fallback", handler.GenerateQueueFallback(db))
 	}
 
 	// 只监听本机：外部流量一律经 Nginx（HTTPS）转发进来，不允许绕过 Nginx 直连 8080
